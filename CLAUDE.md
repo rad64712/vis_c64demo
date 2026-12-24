@@ -117,4 +117,5 @@ Inspect saved frames before claiming that an effect works.
 7. Lookup tables: rotozoomer, tunnel, kaleidoscope, checkerboard floor. Also fire.
 8. Configuration dialog and first public release
 
-Current milestone: 8
+All eight are done. Version 1.0.0 was released on GitHub on 2026-12-24. There is no current
+milestone: agree on a plan before starting new work.
