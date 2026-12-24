@@ -5,13 +5,22 @@ the music: raster bars, plasma, tunnel, kaleidoscope, fire, a checkerboard floor
 landscape made of the bass, a wall made of the track title, sprites, 3D shapes,
 scrollers and more. Each track loads like a program on a C64, then the demo follows the
 beat and changes one part at a time. Each title gets its own order of effects and
-colors, and always the same.
+colors, and always the same as long as you keep your settings.
 
+<!-- pictures -->
+| | |
+|---|---|
+| ![Dot sphere over a checkerboard floor](docs/floor.png) | ![Tunnel with stars](docs/tunnel.png) |
+| ![Wireframe cube over fire](docs/fire.png) | ![Twister in front of raster bars](docs/raster.png) |
+
+<!-- /pictures -->
 ## Install
 
-1. Close Winamp.
-2. Copy `vis_c64demo.dll` to the `Plugins` folder of your Winamp installation.
-3. Start Winamp and open Preferences (Ctrl+P). Under Plug-ins > Visualization, choose
+1. Download the zip from the
+   [releases page](https://github.com/rad64712/vis_c64demo/releases) and unpack it.
+2. Close Winamp.
+3. Copy `vis_c64demo.dll` to the `Plugins` folder of your Winamp installation.
+4. Start Winamp and open Preferences (Ctrl+P). Under Plug-ins > Visualization, choose
    "C64 Demo Visualization" and press Start.
 
 ## Keys
@@ -41,7 +50,8 @@ defaults back.
 The plugin limits large flashes to three a second, but it is still full of moving
 colors. Please don't use it if you are sensitive to flashing light.
 
-The plugin is tested with Winamp 2.95 on Windows 10. It needs no extra runtime files.
+The plugin is tested with Winamp 2.95 on Windows 10. Other versions may work, but nobody
+has tried them yet. It needs no extra runtime files.
 
 ## Build
 
@@ -52,7 +62,7 @@ a 32-bit program, so the plugin must be 32-bit too:
     cmake --build build --config Release
 
 The DLL is then in `build/bin/Release`. To build, test and zip a release in one step,
-run `tools/package.ps1` in PowerShell.
+run `tools/package.ps1` in PowerShell. It also writes the SHA-256 of the zip.
 
 ## Test without Winamp
 

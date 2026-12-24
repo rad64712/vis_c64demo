@@ -16,6 +16,8 @@ random but choreographed combinations, driven by the music.
   license notice), because the Winamp SDK doesn't include it. Never recreate it from
   memory. If it is missing, stop and ask me.
 - Winamp messages are in our own `src/winamp_ipc.h`. Add only the ones we use.
+- The version is only in `CMakeLists.txt`. The DLL, the About page and the zip take it from
+  there.
 - This repo is public. Never commit the SDK's `wa_ipc.h`, music files or build output.
 - The target is Winamp 2.95. Test only with the copy in `C:\dev\winamp-test`, and never
   touch the install in Program Files. Deploy with `tools/deploy.ps1` while Winamp is
@@ -67,6 +69,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/effects/sky.c`    evening sky in raster lines, for the landscape and the floor
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
+- `docs/`           pictures for the README, from `effect_test` (`pair_*.png`, scaled to 2x)
 - `host/host.c`     32-bit test host EXE
 - `host/source.c`   test signals and WAV files, delivered the way Winamp does
 - `host/audio_test.c`  beat detection and beat clock; also compares tracks with their beat

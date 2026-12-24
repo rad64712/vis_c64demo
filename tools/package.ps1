@@ -1,4 +1,4 @@
-# Builds Release, tests it and writes build\vis_c64demo-<version>.zip.
+# Builds Release, tests it and writes build\vis_c64demo-<version>.zip and its SHA-256.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $build = Join-Path $root 'build'
@@ -53,7 +53,13 @@ Invoke-Checks 'host --signal silence --frames 40',
 $stage = "$build\package"
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item "$bin\vis_c64demo.dll" $stage
-Copy-Item "$root\README.md" $stage
+# The pictures are not in the zip, so take them out of the text.
+$readme = [IO.File]::ReadAllText("$root\README.md")
+$short = $readme -replace '(?s)<!-- pictures -->.*?<!-- /pictures -->\s*', ''
+if ($short -eq $readme) { throw 'No pictures found in README.md' }
+[IO.File]::WriteAllText("$stage\README.md", $short)
+$built = (Get-Item "$bin\vis_c64demo.dll").VersionInfo.FileVersion
+if ($built -ne $version) { throw "The DLL says version $built, not $version" }
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.txt" $stage
 
@@ -62,4 +68,7 @@ $files = 'vis_c64demo.dll', 'README.md', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt
     ForEach-Object { "$stage\$_" }
 $zip = "$build\vis_c64demo-$version.zip"
 Compress-Archive -Path $files -DestinationPath $zip -Force
-Write-Output "Created $zip"
+# In the format of sha256sum.
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$zip.sha256", "$hash  vis_c64demo-$version.zip`n")
+Write-Output "Created $zip" "SHA-256 $hash"

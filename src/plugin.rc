@@ -46,6 +46,38 @@ BEGIN
     PUSHBUTTON      "Cancel", IDCANCEL, 211, 211, 50, 14
 END
 
+/* What Windows shows in the properties of the file. */
+1 VERSIONINFO
+FILEVERSION PLUGIN_MAJOR, PLUGIN_MINOR, PLUGIN_PATCH, 0
+PRODUCTVERSION PLUGIN_MAJOR, PLUGIN_MINOR, PLUGIN_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+FILEFLAGS VS_FF_DEBUG
+#else
+FILEFLAGS 0
+#endif
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0" /* US English, Unicode */
+        BEGIN
+            VALUE "FileDescription", "C64 demo effects for Winamp 2"
+            VALUE "FileVersion", PLUGIN_VERSION
+            VALUE "InternalName", "vis_c64demo"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Radek Tarasiewicz, MIT License"
+            VALUE "OriginalFilename", "vis_c64demo.dll"
+            VALUE "ProductName", "C64 Demo for Winamp 2"
+            VALUE "ProductVersion", PLUGIN_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
+
 /* The code sets the size and paints it. */
 IDD_ABOUT DIALOGEX 0, 0, 100, 100
 STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU

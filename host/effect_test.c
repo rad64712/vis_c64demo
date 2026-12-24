@@ -639,12 +639,12 @@ static void save_pairs(void)
                 continue;
             t = pairs++ % TEXTS;
             demo_init();
-            demo_start("OPERATION LIBERTY BELL");
+            demo_start("C64 DEMO FOR WINAMP"); /* the README shows some of them */
             demo_change_now();
             demo_set_layer(LAYER_BACKGROUND, b);
             demo_set_layer(LAYER_MAIN, m);
             demo_set_layer(LAYER_TEXT, t);
-            for (n = 1; n <= 50 * 6; n++) {
+            for (n = 1; n <= 50 * 4; n++) {
                 clock.beat = beat_at(n, 50);
                 demo_update(0.02f, &a, &clock);
             }

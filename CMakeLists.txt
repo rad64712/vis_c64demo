@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vis_c64demo VERSION 0.1.0 LANGUAGES C RC)
+project(vis_c64demo VERSION 1.0.0 LANGUAGES C RC)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR
@@ -22,7 +22,10 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_compile_options($<$<COMPILE_LANGUAGE:C>:/W4> $<$<COMPILE_LANGUAGE:C>:/WX>
                     $<$<COMPILE_LANGUAGE:C>:/wd5105>)
 add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS
-                        PLUGIN_VERSION="${PROJECT_VERSION}")
+                        PLUGIN_VERSION="${PROJECT_VERSION}"
+                        PLUGIN_MAJOR=${PROJECT_VERSION_MAJOR}
+                        PLUGIN_MINOR=${PROJECT_VERSION_MINOR}
+                        PLUGIN_PATCH=${PROJECT_VERSION_PATCH})
 include_directories(sdk src)
 
 # Everything that draws. Shared by the plugin and effect_test.
