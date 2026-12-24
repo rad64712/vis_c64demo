@@ -1,0 +1,71 @@
+# Winamp 2.x visualization plugin: C64 demo effects
+
+## Goal
+A Winamp 2.x vis plugin (`vis_c64demo.dll`) that plays C64-style demo effects in
+random but choreographed combinations, driven by the music.
+
+## Working with me
+- I like direct criticism. Tell me when an idea is wrong and show a better path.
+- Work one milestone at a time. Build, run the test host and report the results
+  before moving on.
+
+## Hard constraints
+- Windows, C, Win32 API, **32-bit x86 only**. An x64 DLL will not load in Winamp 2.
+- CMake + MSVC, static runtime (`/MT`, `/MTd` for debug). No redistributable DLLs.
+- Use `sdk/vis.h` from the Winamp SDK. Never recreate it from memory. If it is
+  missing, stop and ask me.
+- Export `winampVisGetHeader` undecorated. Verify with `dumpbin /exports`.
+- The plugin runs inside Winamp's process, so a crash kills the player. Check every
+  allocation and handle, and free everything in `Quit`.
+
+## Commands
+Configure: `cmake -S . -B build -A Win32`
+Build:     `cmake --build build --config Debug`
+
+Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
+(machine must be x86).
+
+## Audio data
+- 576 waveform samples and 576 spectrum bins per channel, 8 bits each.
+- `waveformData` is declared `unsigned char` but holds signed samples. Cast to
+  `signed char`.
+- Successive frames may overlap or have gaps. Never treat them as a continuous stream.
+- Bass resolution is poor. Use energy and beat detection, not precise pitch analysis.
+
+## Architecture
+- `src/plugin.c`    Winamp glue: header, module, Init/Render/Quit/Config, window
+- `src/fb.c`        384x272 8-bit indexed framebuffer (320x200 screen plus border),
+                    fixed 16-color C64 palette, integer-scaled through a 32-bit DIB
+- `src/audio.c`     smoothed bass, mid, treble, energy, beat flag
+- `src/director.c`  chooses effects and transitions
+- `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
+- `host/host.c`     32-bit test host EXE
+
+## Test host
+Loads the DLL as Winamp would and feeds it synthetic audio (sine, noise, silence,
+120 BPM kick). Must be able to run without interaction for N frames, save chosen
+frames as BMP (and PNG if easy, for viewing), and exit non-zero on failure.
+Inspect saved frames before claiming that an effect works.
+
+## Look
+- Fake the VIC-II with strict rules. Do not emulate it.
+- 16 fixed colors, per-raster-line color changes, 24x21 sprites, 8x8 character text.
+- Target about 50 fps. All motion uses elapsed time, never frame count.
+- Write original graphics, fonts and effects. Do not copy assets from existing demos.
+
+## Director
+- Slots: background, main, text, border. One effect per slot.
+- Every frame: levels drive amplitude, speed and color cycling.
+- On a beat: small hits only (palette step, sprite bounce, border flash).
+- Every 16 or 32 beats, or on a big energy jump: swap one layer.
+- No clear beat: change on a timer.
+- Seed the RNG from the track title, so each song gets a repeatable demo.
+
+## Milestones
+1. Oscilloscope, working in the test host and in real Winamp
+2. Indexed framebuffer, palette, border
+3. Audio analysis with a debug overlay; report missed and false beats at 120 BPM
+4. Raster bars, sine scroller (track title), sprite chain
+5. Director and transitions, then more effects
+
+Current milestone: 1
