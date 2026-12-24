@@ -1,6 +1,8 @@
 /* Test host: loads the plugin the way Winamp does, feeds it synthetic audio or
 ** a WAV file, saves frames and checks them. Exit code 0 means that every check passed. */
 #include "vis_api.h"
+#include "fb.h"
+#include "image.h"
 #include <math.h>
 #include <process.h>
 #include <stdio.h>
@@ -174,119 +176,6 @@ static void feed_audio(int frame)
                 (unsigned char)(signed char)sample_at(ch, start + (double)i / RATE);
 }
 
-/* ---- image files ---- */
-
-typedef struct { int w, h; DWORD *px; } Image; /* top-down 0x00RRGGBB */
-
-static unsigned crc32(unsigned crc, const unsigned char *p, size_t n)
-{
-    int k;
-    crc = ~crc;
-    while (n--) {
-        crc ^= *p++;
-        for (k = 0; k < 8; k++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
-    }
-    return ~crc;
-}
-
-static void be32(unsigned char *p, unsigned v)
-{
-    p[0] = (unsigned char)(v >> 24);
-    p[1] = (unsigned char)(v >> 16);
-    p[2] = (unsigned char)(v >> 8);
-    p[3] = (unsigned char)v;
-}
-
-/* buf has 8 free bytes before the data and 4 after it. */
-static int png_chunk(FILE *f, const char *type, unsigned char *buf, unsigned len)
-{
-    be32(buf, len);
-    memcpy(buf + 4, type, 4);
-    be32(buf + 8 + len, crc32(0, buf + 4, len + 4));
-    return fwrite(buf, 1, len + 12, f) == len + 12;
-}
-
-/* Stored (uncompressed) deflate blocks: big files, but no library needed. */
-static int save_png(const char *path, const Image *im)
-{
-    static const unsigned char sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
-    unsigned row = 1 + im->w * 3, raw = row * im->h, pos = 0, a = 1, b = 0, i;
-    unsigned char head[8 + 13 + 4] = {0}, tail[12];
-    unsigned char *buf = malloc(8 + 2 + raw + (raw / 65535 + 1) * 5 + 4 + 4);
-    unsigned char *p;
-    FILE *f;
-    int ok;
-
-    if (!buf)
-        return 0;
-    p = buf + 8;
-    *p++ = 0x78;
-    *p++ = 0x01;
-    for (i = 0; i < raw; i++) {
-        unsigned x = i % row, v = 0;
-        if (pos == 0) {
-            unsigned n = min(raw - i, 65535u);
-            *p++ = (unsigned char)(i + n == raw);
-            *p++ = (unsigned char)n;
-            *p++ = (unsigned char)(n >> 8);
-            *p++ = (unsigned char)~n;
-            *p++ = (unsigned char)(~n >> 8);
-            pos = n;
-        }
-        if (x > 0) /* byte 0 of each row is the filter type */
-            v = (im->px[(i / row) * im->w + (x - 1) / 3] >> (16 - 8 * ((x - 1) % 3))) & 255;
-        *p++ = (unsigned char)v;
-        a = (a + v) % 65521;
-        b = (b + a) % 65521;
-        pos--;
-    }
-    be32(p, b << 16 | a);
-    p += 4;
-
-    be32(head + 8, im->w);
-    be32(head + 12, im->h);
-    head[16] = 8; /* bits per channel */
-    head[17] = 2; /* RGB */
-
-    f = fopen(path, "wb");
-    ok = f && fwrite(sig, 1, 8, f) == 8
-           && png_chunk(f, "IHDR", head, 13)
-           && png_chunk(f, "IDAT", buf, (unsigned)(p - buf - 8))
-           && png_chunk(f, "IEND", tail, 0);
-    if (f && fclose(f))
-        ok = 0;
-    free(buf);
-    return ok;
-}
-
-static int save_bmp(const char *path, const Image *im)
-{
-    BITMAPFILEHEADER fh = {0};
-    BITMAPINFOHEADER ih = {0};
-    DWORD size = im->w * im->h * 4;
-    FILE *f = fopen(path, "wb");
-    int ok, y;
-
-    if (!f)
-        return 0;
-    fh.bfType = 0x4D42;
-    fh.bfOffBits = sizeof fh + sizeof ih;
-    fh.bfSize = fh.bfOffBits + size;
-    ih.biSize = sizeof ih;
-    ih.biWidth = im->w;
-    ih.biHeight = im->h;
-    ih.biPlanes = 1;
-    ih.biBitCount = 32;
-    ih.biSizeImage = size;
-    ok = fwrite(&fh, sizeof fh, 1, f) == 1 && fwrite(&ih, sizeof ih, 1, f) == 1;
-    for (y = im->h - 1; ok && y >= 0; y--)
-        ok = fwrite(im->px + y * im->w, 4, im->w, f) == (size_t)im->w;
-    if (fclose(f))
-        ok = 0;
-    return ok;
-}
-
 /* ---- frame capture and checks ---- */
 
 /* Asks the window to paint into our bitmap, so covering windows don't matter. */
@@ -332,32 +221,79 @@ static int capture(HWND hwnd, Image *im)
     return im->px != NULL;
 }
 
-/* Milestone 1 checks: a trace on black. They know nothing about its position. */
+static int palette_index(DWORD rgb)
+{
+    int i;
+    for (i = 0; i < 16 && fb_palette[i] != rgb; i++)
+        ;
+    return i < 16 ? i : -1;
+}
+
+/* Checks the C64 rules: 16 colors, whole-number scale, a border that covers all
+** drawing and continues to the window edges. Then checks the oscilloscope. */
 static void check_image(const Image *im)
 {
-    int x, y, unpainted = 0, rows = 0, cols = 0, row_pct, col_pct;
+    static signed char px[FB_H][FB_W];
+    int scale = max(1, min(im->w / FB_W, im->h / FB_H));
+    int left = (im->w - FB_W * scale) / 2, top = (im->h - FB_H * scale) / 2;
+    int bad_color = 0, uneven = 0, bad_margin = 0, bad_border = 0;
+    int count[16] = {0}, background = 0, rows = 0, cols = 0, row_pct, col_pct, x, y;
 
+    if (left < 0 || top < 0) {
+        fail("the window is smaller than the picture");
+        return;
+    }
+    for (y = 0; y < FB_H; y++)
+        for (x = 0; x < FB_W; x++) {
+            int c = palette_index(im->px[(top + y * scale) * im->w + left + x * scale]);
+            bad_color += c < 0;
+            px[y][x] = (signed char)max(c, 0);
+        }
     for (y = 0; y < im->h; y++) {
-        int lit = 0;
+        int line = y < top ? 0 : min((y - top) / scale, FB_H - 1);
         for (x = 0; x < im->w; x++) {
             DWORD c = im->px[y * im->w + x];
-            unpainted += c == UNPAINTED;
-            lit |= c != 0;
+            if (y < top || y >= top + FB_H * scale || x < left || x >= left + FB_W * scale)
+                bad_margin += c != fb_palette[px[line][0]];
+            else
+                uneven += c != fb_palette[px[line][(x - left) / scale]];
         }
-        rows += lit;
     }
-    for (x = 0; x < im->w; x++) {
-        for (y = 0; y < im->h && !im->px[y * im->w + x]; y++)
-            ;
-        cols += y < im->h;
-    }
-    row_pct = rows * 100 / im->h;
-    col_pct = cols * 100 / im->w;
-    printf("  %dx%d, trace covers %d%% of columns, %d%% of rows\n",
-           im->w, im->h, col_pct, row_pct);
+    for (y = 0; y < FB_H; y++)
+        for (x = 0; x < FB_W; x++) {
+            if (y < SCREEN_Y || y >= SCREEN_Y + SCREEN_H
+                || x < SCREEN_X || x >= SCREEN_X + SCREEN_W)
+                bad_border += px[y][x] != px[y][0];
+            else
+                count[px[y][x]]++;
+        }
+    if (bad_color)
+        fail("colors outside the C64 palette, or unpainted pixels");
+    if (uneven)
+        fail("the pixels are not scaled evenly");
+    if (bad_margin)
+        fail("the border does not continue to the window edges");
+    if (bad_border)
+        fail("something is drawn over the border");
 
-    if (unpainted)
-        fail("the window left pixels unpainted");
+    /* The trace is everything that is not the most common screen color. */
+    for (x = 1; x < 16; x++)
+        if (count[x] > count[background])
+            background = x;
+    for (y = 0; y < SCREEN_H; y++) {
+        for (x = 0; x < SCREEN_W && px[SCREEN_Y + y][SCREEN_X + x] == background; x++)
+            ;
+        rows += x < SCREEN_W;
+    }
+    for (x = 0; x < SCREEN_W; x++) {
+        for (y = 0; y < SCREEN_H && px[SCREEN_Y + y][SCREEN_X + x] == background; y++)
+            ;
+        cols += y < SCREEN_H;
+    }
+    row_pct = rows * 100 / SCREEN_H;
+    col_pct = cols * 100 / SCREEN_W;
+    printf("  %dx%d at %dx, trace covers %d%% of columns, %d%% of rows\n",
+           im->w, im->h, scale, col_pct, row_pct);
     if (col_pct < 100)
         fail("the trace has gaps or is missing");
     if (opt.signal == SIG_SINE && row_pct < 50)
@@ -368,26 +304,60 @@ static void check_image(const Image *im)
         fail("silence is not a flat line");
 }
 
-static void save_frame(HWND hwnd, int frame)
+static void save_image(const Image *im, const char *what)
 {
     char path[MAX_PATH];
+
+    snprintf(path, sizeof path, "%s\\%s_%dch_%s.png", opt.out,
+             SIGNAL_NAMES[opt.signal], opt.channels, what);
+    printf("%s\n", path);
+    if (!save_png(path, im))
+        fail("could not write the PNG");
+    strcpy(strrchr(path, '.'), ".bmp");
+    if (!save_bmp(path, im))
+        fail("could not write the BMP");
+}
+
+static void save_frame(HWND hwnd, int frame)
+{
+    char what[16];
     Image im;
 
     if (!capture(hwnd, &im)) {
         fail("could not capture the window");
         return;
     }
-    snprintf(path, sizeof path, "%s\\%s_%dch_%04d.png", opt.out,
-             SIGNAL_NAMES[opt.signal], opt.channels, frame);
-    printf("frame %d: %s\n", frame, path);
+    snprintf(what, sizeof what, "%04d", frame);
+    save_image(&im, what);
     frames_saved++;
-    if (!save_png(path, &im))
-        fail("could not write the PNG");
-    strcpy(strrchr(path, '.'), ".bmp");
-    if (!save_bmp(path, &im))
-        fail("could not write the BMP");
     check_image(&im);
     free(im.px);
+}
+
+/* Sizes that are no multiple of the picture: border color must fill the rest. */
+static void check_odd_sizes(HWND hwnd)
+{
+    Image im;
+
+    SetWindowPos(hwnd, NULL, 0, 0, 1001, 703, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    printf("odd window size:\n");
+    if (capture(hwnd, &im)) {
+        check_image(&im);
+        free(im.px);
+    } else {
+        fail("could not capture the window at an odd size");
+    }
+    ShowWindow(hwnd, SW_MAXIMIZE);
+    printf("maximized:\n");
+    if (capture(hwnd, &im)) {
+        if (opt.save_count)
+            save_image(&im, "maximized");
+        check_image(&im);
+        free(im.px);
+    } else {
+        fail("could not capture the maximized window");
+    }
+    ShowWindow(hwnd, SW_RESTORE);
 }
 
 /* Drags window edges the way Windows does (WM_SIZING, then the new size) and
@@ -428,11 +398,12 @@ static void check_resize(HWND hwnd)
             fail("could not capture the resized window");
             continue;
         }
-        if (im.w % 384 || im.h % 272 || im.w / 384 != im.h / 272)
+        if (im.w % FB_W || im.h % FB_H || im.w / FB_W != im.h / FB_H)
             fail("the window size is not a whole multiple of 384x272");
         check_image(&im);
         free(im.px);
     }
+    check_odd_sizes(hwnd);
     SetWindowPos(hwnd, NULL, start.left, start.top, start.right - start.left,
                  start.bottom - start.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }

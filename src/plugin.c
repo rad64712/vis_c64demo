@@ -1,15 +1,11 @@
-/* Winamp glue: header, module, window. Milestone 1 draws an oscilloscope. */
+/* Winamp glue: header, module, window. Draws an oscilloscope for now. */
 #include "vis_api.h"
+#include "fb.h"
 #include <mmsystem.h>
 #include <stdio.h>
 
-#define FB_W 384
-#define FB_H 272
 #define DEFAULT_SCALE 2
 #define SAMPLES 576
-
-#define COLOR_LEFT  0x009AD284u /* 0x00RRGGBB */
-#define COLOR_RIGHT 0x006C5EB5u
 
 static const char CLASS_NAME[] = "C64DemoVis";
 static const char TITLE[] = "C64 Demo";
@@ -29,6 +25,7 @@ static struct {
     HBITMAP dib;
     HGDIOBJ old_bmp;
     DWORD *pixels;   /* top-down, FB_W * FB_H */
+    Framebuffer fb;
     BOOL fine_timer; /* timeBeginPeriod(1) is active */
     BOOL quitting;
 } g;
@@ -59,46 +56,59 @@ __declspec(dllexport) winampVisHeader *winampVisGetHeader(void)
 
 /* ---- drawing ---- */
 
-/* Copies the picture to a window-sized DC: whole-number scale, black around it. */
+/* Continues the border color of each raster line to the window edges. */
+static void fill_margins(HDC dc, int cw, int ch, int x, int y, int scale)
+{
+    int right = x + FB_W * scale, line, next;
+    HGDIOBJ old = SelectObject(dc, GetStockObject(DC_BRUSH));
+
+    for (line = 0; line < FB_H; line = next) {
+        DWORD rgb = fb_palette[g.fb.border[line] & 15];
+        int top, height;
+
+        for (next = line + 1; next < FB_H && g.fb.border[next] == g.fb.border[line]; next++)
+            ;
+        top = line == 0 ? 0 : y + line * scale;
+        height = (next == FB_H ? ch : y + next * scale) - top;
+        SetDCBrushColor(dc, RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255));
+        if (x > 0)
+            PatBlt(dc, 0, top, x, height, PATCOPY);
+        if (right < cw)
+            PatBlt(dc, right, top, cw - right, height, PATCOPY);
+        if (line == 0 && y > 0)
+            PatBlt(dc, 0, 0, cw, y, PATCOPY);
+        if (next == FB_H && y + FB_H * scale < ch)
+            PatBlt(dc, 0, y + FB_H * scale, cw, ch - y - FB_H * scale, PATCOPY);
+    }
+    if (old)
+        SelectObject(dc, old);
+}
+
+/* Copies the picture to a window-sized DC at a whole-number scale. */
 static void present(HDC dc, HWND hwnd)
 {
     RECT rc;
-    int cw, ch, scale, w, h, x, y;
+    int scale, x, y;
 
     if (!g.dc || !GetClientRect(hwnd, &rc))
         return;
-    cw = rc.right;
-    ch = rc.bottom;
-    scale = min(cw / FB_W, ch / FB_H);
-    if (scale < 1)
-        scale = 1;
-    w = FB_W * scale;
-    h = FB_H * scale;
-    x = (cw - w) / 2;
-    y = (ch - h) / 2;
-
-    if (y > 0)
-        PatBlt(dc, 0, 0, cw, y, BLACKNESS);
-    if (y + h < ch)
-        PatBlt(dc, 0, y + h, cw, ch - y - h, BLACKNESS);
-    if (x > 0)
-        PatBlt(dc, 0, y, x, h, BLACKNESS);
-    if (x + w < cw)
-        PatBlt(dc, x + w, y, cw - x - w, h, BLACKNESS);
-
+    scale = max(1, min(rc.right / FB_W, rc.bottom / FB_H));
+    x = (rc.right - FB_W * scale) / 2;
+    y = (rc.bottom - FB_H * scale) / 2;
+    fill_margins(dc, rc.right, rc.bottom, x, y, scale);
     SetStretchBltMode(dc, COLORONCOLOR);
-    StretchBlt(dc, x, y, w, h, g.dc, 0, 0, FB_W, FB_H, SRCCOPY);
+    StretchBlt(dc, x, y, FB_W * scale, FB_H * scale, g.dc, 0, 0, FB_W, FB_H, SRCCOPY);
 }
 
 /* Each column spans every sample it covers plus the last one of the column
 ** before, so the trace has no gaps and no peak is skipped. */
-static void draw_trace(const unsigned char *data, int center, int half, DWORD color)
+static void draw_trace(const unsigned char *data, int center, int half, int color)
 {
     int x, i = 0;
 
-    for (x = 0; x < FB_W; x++) {
-        int last = x * (SAMPLES - 1) / (FB_W - 1);
-        int lo = 127, hi = -128, y, y1;
+    for (x = 0; x < SCREEN_W; x++) {
+        int last = x * (SAMPLES - 1) / (SCREEN_W - 1);
+        int lo = 127, hi = -128, y0, y1;
 
         for (;; i++) {
             /* Declared unsigned in vis.h, but the samples are signed. */
@@ -108,11 +118,25 @@ static void draw_trace(const unsigned char *data, int center, int half, DWORD co
             if (i >= last)
                 break;
         }
-        y = center - hi * half / 128;
+        y0 = center - hi * half / 128;
         y1 = center - lo * half / 128;
-        for (; y <= y1; y++)
-            g.pixels[y * FB_W + x] = color;
+        fb_rect(&g.fb, x, y0, 1, y1 - y0 + 1, color);
     }
+}
+
+static void draw_picture(const winampVisModule *mod)
+{
+    fb_set_colors(&g.fb, C64_LIGHT_BLUE, C64_BLUE);
+    fb_clear(&g.fb);
+    if (mod->nCh < 2) {
+        draw_trace(mod->waveformData[0], SCREEN_H / 2, SCREEN_H / 2 - 4, C64_LIGHT_GREEN);
+    } else {
+        draw_trace(mod->waveformData[0], SCREEN_H / 4, SCREEN_H / 4 - 4, C64_LIGHT_GREEN);
+        draw_trace(mod->waveformData[1], SCREEN_H * 3 / 4, SCREEN_H / 4 - 4, C64_YELLOW);
+    }
+    fb_cover_border(&g.fb);
+    GdiFlush(); /* GDI must be done with the DIB before we write to it */
+    fb_to_rgb(&g.fb, g.pixels);
 }
 
 #ifdef _DEBUG
@@ -293,7 +317,12 @@ static int init(winampVisModule *mod)
         return 1; /* already running */
     g.inst = mod->hDllInstance;
     g.winamp = mod->hwndParent;
-    if (!create_picture() || !create_window()) {
+    if (!create_picture()) {
+        quit(mod);
+        return 1;
+    }
+    draw_picture(mod); /* so that the new window does not start out black */
+    if (!create_window()) {
         quit(mod);
         return 1;
     }
@@ -309,15 +338,7 @@ static int render(winampVisModule *mod)
     if (!g.hwnd)
         return 1;
 
-    GdiFlush(); /* GDI must be done with the DIB before we write to it */
-    ZeroMemory(g.pixels, FB_W * FB_H * sizeof *g.pixels);
-    if (mod->nCh < 2) {
-        draw_trace(mod->waveformData[0], FB_H / 2, FB_H / 2 - 6, COLOR_LEFT);
-    } else {
-        draw_trace(mod->waveformData[0], FB_H / 4, FB_H / 4 - 6, COLOR_LEFT);
-        draw_trace(mod->waveformData[1], FB_H * 3 / 4, FB_H / 4 - 6, COLOR_RIGHT);
-    }
-
+    draw_picture(mod);
     dc = GetDC(g.hwnd);
     if (dc) {
         present(dc, g.hwnd);

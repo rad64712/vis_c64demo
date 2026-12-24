@@ -1,8 +1,8 @@
 # C64 Demo for Winamp 2
 
 A visualization plugin for Winamp 2.x in the style of Commodore 64 demos, driven by
-the music. It is at an early stage: at the moment it shows an oscilloscope. Raster
-bars, scrollers and sprites are planned.
+the music. It is at an early stage: at the moment it shows an oscilloscope on
+a C64 screen with a border. Raster bars, scrollers and sprites are planned.
 
 ## Install
 

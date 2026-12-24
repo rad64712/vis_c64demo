@@ -47,6 +47,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/director.c`  chooses effects and transitions
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `host/host.c`     32-bit test host EXE
+- `host/fb_test.c`  framebuffer test: palette, clipping, border, raster line colors
 
 ## Test host
 Loads the DLL as Winamp would and feeds it synthetic audio (sine, noise, silence,
@@ -75,4 +76,4 @@ Inspect saved frames before claiming that an effect works.
 4. Raster bars, sine scroller (track title), sprite chain
 5. Director and transitions, then more effects
 
-Current milestone: 2
+Current milestone: 3

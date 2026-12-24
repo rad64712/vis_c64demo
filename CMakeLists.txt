@@ -23,8 +23,10 @@ add_compile_options(/W4 /WX /wd5105)
 add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 include_directories(sdk src)
 
-add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h)
+add_library(vis_c64demo MODULE src/plugin.c src/fb.c src/fb.h src/vis_api.h)
 target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
 
-add_executable(host host/host.c src/vis_api.h)
+add_executable(host host/host.c host/image.c host/image.h src/fb.c src/fb.h src/vis_api.h)
 target_link_libraries(host PRIVATE user32 gdi32)
+
+add_executable(fb_test host/fb_test.c host/image.c host/image.h src/fb.c src/fb.h)
