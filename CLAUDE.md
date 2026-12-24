@@ -37,16 +37,23 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `waveformData` is declared `unsigned char` but holds signed samples. Cast to
   `signed char`.
 - Successive frames may overlap or have gaps. Never treat them as a continuous stream.
+- Measured in Winamp 2.95 with an MP3: the spectrum is the decoder's own MDCT data,
+  amplified and cut off at 255. It jumps with the phase of the sound, so never detect
+  beats from it. The waveform is exact, and the same for every file type.
 - Bass resolution is poor. Use energy and beat detection, not precise pitch analysis.
 
 ## Architecture
 - `src/plugin.c`    Winamp glue: header, module, Init/Render/Quit/Config, window
 - `src/fb.c`        384x272 8-bit indexed framebuffer (320x200 screen plus border),
                     fixed 16-color C64 palette, integer-scaled through a 32-bit DIB
-- `src/audio.c`     smoothed bass, mid, treble, energy, beat flag
+- `src/audio.c`     smoothed bass, mid, treble, energy, beat flag; no Windows calls
+- `src/overlay.c`   debug view of the audio analysis, F9 toggles it
+- `src/recorder.c`  Debug builds: F8 records Winamp's raw data to `%TEMP%`
 - `src/director.c`  chooses effects and transitions
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `host/host.c`     32-bit test host EXE
+- `host/source.c`   test signals and WAV files, delivered the way Winamp does
+- `host/audio_test.c`  beat detection test; also clicks for WAV files, F8 replays
 - `host/fb_test.c`  framebuffer test: palette, clipping, border, raster line colors
 
 ## Test host
@@ -74,6 +81,8 @@ Inspect saved frames before claiming that an effect works.
 2. Indexed framebuffer, palette, border
 3. Audio analysis with a debug overlay; report missed and false beats at 120 BPM
 4. Raster bars, sine scroller (track title), sprite chain
-5. Director and transitions, then more effects
+5. Beat clock, director and transitions, then more effects. The beat clock learns the
+   tempo from detected beats, fills in skipped ones, ignores phantoms between beats,
+   and reports when there is no clear beat.
 
-Current milestone: 3
+Current milestone: 4

@@ -1,11 +1,20 @@
 /* Winamp glue: header, module, window. Draws an oscilloscope for now. */
 #include "vis_api.h"
+#include "audio.h"
 #include "fb.h"
+#include "overlay.h"
+#include "recorder.h"
 #include <mmsystem.h>
 #include <stdio.h>
 
 #define DEFAULT_SCALE 2
 #define SAMPLES 576
+
+#ifdef _DEBUG
+#define DEBUG_KEYS 1 /* F8 records, and the overlay starts switched on */
+#else
+#define DEBUG_KEYS 0
+#endif
 
 static const char CLASS_NAME[] = "C64DemoVis";
 static const char TITLE[] = "C64 Demo";
@@ -26,6 +35,10 @@ static struct {
     HGDIOBJ old_bmp;
     DWORD *pixels;   /* top-down, FB_W * FB_H */
     Framebuffer fb;
+    Audio audio;
+    Overlay overlay;
+    BOOL show_overlay;
+    LARGE_INTEGER last_frame; /* 0 before the first one */
     BOOL fine_timer; /* timeBeginPeriod(1) is active */
     BOOL quitting;
 } g;
@@ -35,7 +48,7 @@ static winampVisModule g_module = {
     NULL, NULL, 0, 0, /* hwndParent, hDllInstance, sRate, nCh: set by Winamp */
     20,               /* latencyMs */
     20,               /* delayMs */
-    0,                /* spectrumNch */
+    2,                /* spectrumNch */
     2,                /* waveformNch */
     {{0}}, {{0}},
     config, init, render, quit,
@@ -128,6 +141,8 @@ static void draw_picture(const winampVisModule *mod)
 {
     fb_set_colors(&g.fb, C64_LIGHT_BLUE, C64_BLUE);
     fb_clear(&g.fb);
+    if (g.show_overlay)
+        overlay_draw(&g.overlay, &g.audio, &g.fb);
     if (mod->nCh < 2) {
         draw_trace(mod->waveformData[0], SCREEN_H / 2, SCREEN_H / 2 - 4, C64_LIGHT_GREEN);
     } else {
@@ -155,7 +170,8 @@ static void show_frame_rate(void)
         /* A long gap means the plugin was stopped in between. */
         if (seconds < 3.0) {
             char text[64];
-            snprintf(text, sizeof text, "%s - %.1f fps (debug)", TITLE, frames / seconds);
+            snprintf(text, sizeof text, "%s - %.1f fps (debug)%s", TITLE, frames / seconds,
+                     recorder_active() ? " - recording" : "");
             SetWindowTextA(g.hwnd, text);
         }
         start = now;
@@ -238,10 +254,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DestroyWindow(hwnd);
             return 0;
         }
+        if (wp == VK_F9 || (DEBUG_KEYS && wp == VK_F8)) {
+            if (lp & 0x40000000)
+                return 0; /* key repeat */
+            if (wp == VK_F9)
+                g.show_overlay = !g.show_overlay;
+            else
+                recorder_toggle();
+            return 0;
+        }
         PostMessageA(g.winamp, msg, wp, lp); /* player shortcuts keep working */
         return 0;
     case WM_KEYUP:
-        if (wp != VK_ESCAPE)
+        if (wp != VK_ESCAPE && wp != VK_F9 && !(DEBUG_KEYS && wp == VK_F8))
             PostMessageA(g.winamp, msg, wp, lp);
         return 0;
     case WM_DESTROY:
@@ -317,6 +342,7 @@ static int init(winampVisModule *mod)
         return 1; /* already running */
     g.inst = mod->hDllInstance;
     g.winamp = mod->hwndParent;
+    g.show_overlay = DEBUG_KEYS;
     if (!create_picture()) {
         quit(mod);
         return 1;
@@ -331,13 +357,32 @@ static int init(winampVisModule *mod)
     return 0;
 }
 
+/* Seconds since the last frame. */
+static float frame_time(void)
+{
+    LARGE_INTEGER now, freq;
+    double dt = 0.02;
+
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    if (g.last_frame.QuadPart)
+        dt = (double)(now.QuadPart - g.last_frame.QuadPart) / (double)freq.QuadPart;
+    g.last_frame = now;
+    return (float)dt;
+}
+
 static int render(winampVisModule *mod)
 {
     HDC dc;
+    float dt;
 
     if (!g.hwnd)
         return 1;
 
+    dt = frame_time();
+    audio_update(&g.audio, mod->spectrumData, mod->waveformData, mod->nCh, mod->sRate, dt);
+    overlay_update(&g.overlay, &g.audio, dt);
+    recorder_add(mod, dt, g.audio.beat);
     draw_picture(mod);
     dc = GetDC(g.hwnd);
     if (dc) {
@@ -355,6 +400,7 @@ static void quit(winampVisModule *mod)
 {
     (void)mod;
     g.quitting = TRUE;
+    recorder_stop();
     if (g.fine_timer)
         timeEndPeriod(1);
     if (g.hwnd)

@@ -3,31 +3,23 @@
 #include "vis_api.h"
 #include "fb.h"
 #include "image.h"
-#include <math.h>
+#include "source.h"
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define SAMPLES 576
-#define RATE 44100
-#define PI 3.14159265358979323846
 #define MAX_SAVES 64
 #define HANG_MS 5000
 #define UNPAINTED 0x00FF00FFu /* fills the capture; must not survive painting */
 
 enum { EXIT_CHECK = 1, EXIT_USAGE = 2, EXIT_CRASH = 3, EXIT_HANG = 4 };
-enum { SIG_SINE, SIG_QUIET, SIG_NOISE, SIG_SILENCE, SIG_KICK, SIG_COUNT,
-       SIG_WAV = SIG_COUNT }; /* SIG_WAV is chosen with --wav, not --signal */
-static const char *const SIGNAL_NAMES[SIG_COUNT + 1] = {
-    "sine", "quiet", "noise", "silence", "kick", "wav"
-};
-
 static struct {
     char dll[MAX_PATH];
     const char *out, *wav;
     int signal, channels, frames, cycles, close_at;
     int saves[MAX_SAVES], save_count;
+    int press_key, press_at;
 } opt;
 
 static HMODULE dll;
@@ -39,11 +31,7 @@ static int parent_got_key;    /* main thread only */
 static int frames_saved;
 static LARGE_INTEGER play_start; /* when the current cycle began to play */
 
-static struct {
-    unsigned char *file;      /* the whole file */
-    const short *pcm;         /* interleaved, inside file */
-    int channels, rate, length; /* length in sample frames */
-} wav;
+static Source source;
 
 static void fail(const char *what)
 {
@@ -51,129 +39,14 @@ static void fail(const char *what)
     InterlockedIncrement(&failures);
 }
 
-/* ---- synthetic audio ---- */
-
-static int sample_at(int ch, double t)
-{
-    static unsigned rng = 0x1234567;
-
-    switch (opt.signal) {
-    case SIG_SINE:
-        return (int)(100 * sin(2 * PI * (ch ? 220 : 440) * t));
-    case SIG_QUIET:
-        return (int)(16 * sin(2 * PI * 440 * t));
-    case SIG_NOISE:
-        rng ^= rng << 13;
-        rng ^= rng >> 17;
-        rng ^= rng << 5;
-        return (int)(rng % 255) - 127;
-    case SIG_KICK: { /* 120 BPM: one hit every half second */
-        double since = fmod(t, 0.5);
-        return (int)(120 * exp(-since * 12) * sin(2 * PI * 60 * since));
-    }
-    }
-    return 0;
-}
-
-/* ---- WAV input: 16-bit PCM, mono or stereo ---- */
-
-static unsigned le16(const unsigned char *p) { return p[0] | p[1] << 8; }
-static unsigned le32(const unsigned char *p) { return le16(p) | le16(p + 2) << 16; }
-
-/* Returns NULL if the file is usable, otherwise the reason why not. */
-static const char *load_wav(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    long size = 0;
-    unsigned n, pos = 12, data = 0, data_len = 0;
-    unsigned char *p;
-
-    if (!f)
-        return "cannot open the file";
-    if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < 12 || size > 1 << 30
-        || fseek(f, 0, SEEK_SET)) {
-        fclose(f);
-        return "the file is empty, too short or over 1 GB";
-    }
-    n = (unsigned)size;
-    p = wav.file = malloc(n);
-    if (!p || fread(p, 1, n, f) != n) {
-        fclose(f);
-        return "cannot read the file";
-    }
-    fclose(f);
-    if (memcmp(p, "RIFF", 4) || memcmp(p + 8, "WAVE", 4))
-        return "not a WAV file";
-
-    while (!data && n - pos >= 8) {
-        const unsigned char *chunk = p + pos;
-        unsigned len = le32(chunk + 4);
-        pos += 8;
-        if (!memcmp(chunk, "data", 4)) {
-            /* Streaming tools leave a wrong length here, so trust the file size. */
-            data = pos;
-            data_len = min(len, n - pos);
-            break;
-        }
-        if (len > n - pos)
-            return "damaged: a chunk is longer than the file";
-        if (!memcmp(chunk, "fmt ", 4)) {
-            unsigned tag = len >= 16 ? le16(p + pos) : 0;
-            if (tag == 0xFFFE && len >= 40)
-                tag = le16(p + pos + 24); /* extensible: the real format */
-            if (tag != 1 || le16(p + pos + 14) != 16)
-                return "only 16-bit PCM is supported";
-            wav.channels = le16(p + pos + 2);
-            wav.rate = (int)le32(p + pos + 4);
-            if (wav.channels < 1 || wav.channels > 2)
-                return "only mono and stereo are supported";
-            if (wav.rate < 8000 || wav.rate > 192000)
-                return "unsupported sample rate";
-        }
-        pos += min(len + (len & 1), n - pos); /* chunks are padded to even size */
-    }
-    if (!wav.channels || !data)
-        return "damaged: no format or no audio data";
-    wav.pcm = (const short *)(p + data); /* x86 allows unaligned reads */
-    wav.length = data_len / (wav.channels * 2);
-    return wav.length ? NULL : "the file holds no audio";
-}
-
-/* Position in the file by the clock, as in a player: the frame rate must not
-** change the tempo, or beat detection would be tested at the wrong speed. */
-static __int64 wav_position(void)
+/* The clock decides the position in the audio, as in a player. If the frame
+** number did, a slow frame rate would change the tempo. */
+static double play_time(void)
 {
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
-    return (now.QuadPart - play_start.QuadPart) * wav.rate / freq.QuadPart;
-}
-
-static void feed_wav(void)
-{
-    __int64 pos = wav_position();
-    int ch, i;
-
-    for (ch = 0; ch < mod->waveformNch && ch < wav.channels; ch++)
-        for (i = 0; i < SAMPLES; i++)
-            mod->waveformData[ch][i] = pos + i < wav.length
-                ? (unsigned char)(wav.pcm[(pos + i) * wav.channels + ch] >> 8) : 0;
-}
-
-/* Fills only what the module asked for, as Winamp does. */
-static void feed_audio(int frame)
-{
-    double start = frame * mod->delayMs / 1000.0;
-    int ch, i;
-
-    if (opt.signal == SIG_WAV) {
-        feed_wav();
-        return;
-    }
-    for (ch = 0; ch < mod->waveformNch && ch < opt.channels; ch++)
-        for (i = 0; i < SAMPLES; i++)
-            mod->waveformData[ch][i] =
-                (unsigned char)(signed char)sample_at(ch, start + (double)i / RATE);
+    return (double)(now.QuadPart - play_start.QuadPart) / (double)freq.QuadPart;
 }
 
 /* ---- frame capture and checks ---- */
@@ -229,6 +102,11 @@ static int palette_index(DWORD rgb)
     return i < 16 ? i : -1;
 }
 
+static int is_trace(int color)
+{
+    return color == C64_LIGHT_GREEN || color == C64_YELLOW;
+}
+
 /* Checks the C64 rules: 16 colors, whole-number scale, a border that covers all
 ** drawing and continues to the window edges. Then checks the oscilloscope. */
 static void check_image(const Image *im)
@@ -237,7 +115,7 @@ static void check_image(const Image *im)
     int scale = max(1, min(im->w / FB_W, im->h / FB_H));
     int left = (im->w - FB_W * scale) / 2, top = (im->h - FB_H * scale) / 2;
     int bad_color = 0, uneven = 0, bad_margin = 0, bad_border = 0;
-    int count[16] = {0}, background = 0, rows = 0, cols = 0, row_pct, col_pct, x, y;
+    int rows = 0, cols = 0, row_pct, col_pct, x, y;
 
     if (left < 0 || top < 0) {
         fail("the window is smaller than the picture");
@@ -264,8 +142,6 @@ static void check_image(const Image *im)
             if (y < SCREEN_Y || y >= SCREEN_Y + SCREEN_H
                 || x < SCREEN_X || x >= SCREEN_X + SCREEN_W)
                 bad_border += px[y][x] != px[y][0];
-            else
-                count[px[y][x]]++;
         }
     if (bad_color)
         fail("colors outside the C64 palette, or unpainted pixels");
@@ -276,17 +152,14 @@ static void check_image(const Image *im)
     if (bad_border)
         fail("something is drawn over the border");
 
-    /* The trace is everything that is not the most common screen color. */
-    for (x = 1; x < 16; x++)
-        if (count[x] > count[background])
-            background = x;
+    /* Only the traces are light green or yellow. */
     for (y = 0; y < SCREEN_H; y++) {
-        for (x = 0; x < SCREEN_W && px[SCREEN_Y + y][SCREEN_X + x] == background; x++)
+        for (x = 0; x < SCREEN_W && !is_trace(px[SCREEN_Y + y][SCREEN_X + x]); x++)
             ;
         rows += x < SCREEN_W;
     }
     for (x = 0; x < SCREEN_W; x++) {
-        for (y = 0; y < SCREEN_H && px[SCREEN_Y + y][SCREEN_X + x] == background; y++)
+        for (y = 0; y < SCREEN_H && !is_trace(px[SCREEN_Y + y][SCREEN_X + x]); y++)
             ;
         cols += y < SCREEN_H;
     }
@@ -452,10 +325,12 @@ static unsigned __stdcall vis_thread(void *arg)
         }
         if (stopped)
             break;
-        if (opt.signal == SIG_WAV && !frames && wav_position() >= wav.length)
+        if (opt.signal == SIG_WAV && !frames && play_time() * source.rate >= source.length)
             break; /* end of the track */
 
-        feed_audio(frame);
+        /* Only what the module asked for, as Winamp does. */
+        source_fill(&source, play_time(), mod->waveformData, mod->waveformNch,
+                    mod->spectrumData, mod->spectrumNch);
         if (mod->Render(mod) != 0) {
             fail("Render asked to stop");
             break;
@@ -466,6 +341,8 @@ static unsigned __stdcall vis_thread(void *arg)
             for (i = 0; i < opt.save_count; i++)
                 if (opt.saves[i] == frame)
                     save_frame(hwnd, frame);
+        if (cycle == 0 && opt.press_key && frame == opt.press_at)
+            PostMessageA(hwnd, WM_KEYDOWN, opt.press_key, 0);
         if (cycle == 0 && frame == opt.close_at) {
             PostMessageA(hwnd, WM_KEYDOWN, 'X', 0); /* must reach the parent */
             PostMessageA(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
@@ -553,11 +430,14 @@ static void run_cycle(void)
 static int usage(void)
 {
     fprintf(stderr,
-        "host [--dll FILE] [--signal sine|quiet|noise|silence|kick] [--channels 1|2]\n"
+        "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix] [--channels 1|2]\n"
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
+        "     [--press KEY@F]\n"
         "--wav plays a 16-bit PCM file, mono or stereo, in place of a test signal.\n"
         "Without --frames it runs until the window is closed or the WAV file ends.\n"
+        "--press presses a key, given as its Windows key code, after a frame: 120@50\n"
+        "is F9, the overlay switch.\n"
         "--close-at presses Esc after frame F and expects the plugin to stop.\n");
     return EXIT_USAGE;
 }
@@ -604,6 +484,9 @@ static int parse_args(int argc, char **argv)
             opt.out = value;
         } else if (!strcmp(name, "--cycles")) {
             opt.cycles = atoi(value);
+        } else if (!strcmp(name, "--press")) {
+            if (sscanf(value, "%d@%d", &opt.press_key, &opt.press_at) != 2)
+                return 0;
         } else if (!strcmp(name, "--close-at")) {
             opt.close_at = atoi(value);
         } else {
@@ -640,14 +523,18 @@ int main(int argc, char **argv)
         return EXIT_CHECK;
     }
 
-    if (opt.wav) {
-        const char *error = load_wav(opt.wav);
+    source_init(&source, opt.signal);
+    if (!opt.wav) {
+        source.channels = opt.channels;
+    } else {
+        const char *error = source_open_wav(&source, opt.wav);
         if (error) {
             fprintf(stderr, "FAIL: %s: %s\n", opt.wav, error);
             return EXIT_CHECK;
         }
-        opt.channels = wav.channels;
-        printf("%s: %d Hz, %.1f s\n", opt.wav, wav.rate, (double)wav.length / wav.rate);
+        opt.channels = source.channels;
+        printf("%s: %d Hz, %.1f s\n", opt.wav, source.rate,
+               (double)source.length / source.rate);
     }
 
     wc.lpfnWndProc = parent_proc;
@@ -678,16 +565,12 @@ int main(int argc, char **argv)
     }
     if (header->getModule(1))
         fail("getModule(1) must return NULL");
-    if (mod->spectrumNch) {
-        fail("the plugin wants spectrum data, which this host cannot make yet");
-        return EXIT_CHECK;
-    }
     printf("%s / %s, signal %s, %d channel(s)\n", header->description,
            mod->description, SIGNAL_NAMES[opt.signal], opt.channels);
 
     mod->hwndParent = parent;
     mod->hDllInstance = dll;
-    mod->sRate = opt.wav ? wav.rate : RATE;
+    mod->sRate = source.rate;
     mod->nCh = opt.channels;
 
     for (cycle = 0; cycle < opt.cycles; cycle++) {
@@ -707,7 +590,7 @@ int main(int argc, char **argv)
         fail("keys are not passed on to Winamp");
 
     FreeLibrary(dll);
-    free(wav.file);
+    source_close(&source);
     DestroyWindow(parent);
     printf(failures ? "%ld check(s) FAILED\n" : "OK\n", failures);
     return failures ? EXIT_CHECK : 0;

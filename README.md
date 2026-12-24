@@ -11,7 +11,8 @@ a C64 screen with a border. Raster bars, scrollers and sprites are planned.
 3. Start Winamp and open Preferences (Ctrl+P). Under Plug-ins > Visualization, choose
    "C64 Demo Visualization" and press Start.
 
-Esc closes the window. Other keys go to Winamp, so the player shortcuts still work.
+Esc closes the window, and F9 shows what the plugin hears: levels and detected beats.
+Other keys go to Winamp, so the player shortcuts still work.
 
 The plugin is tested with Winamp 2.95 on Windows 10. It needs no extra runtime files.
 

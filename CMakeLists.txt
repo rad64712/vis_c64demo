@@ -23,10 +23,16 @@ add_compile_options(/W4 /WX /wd5105)
 add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 include_directories(sdk src)
 
-add_library(vis_c64demo MODULE src/plugin.c src/fb.c src/fb.h src/vis_api.h)
+add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h
+            src/audio.c src/audio.h src/fb.c src/fb.h src/overlay.c src/overlay.h
+            src/recorder.c src/recorder.h src/recording.h)
 target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
 
-add_executable(host host/host.c host/image.c host/image.h src/fb.c src/fb.h src/vis_api.h)
+add_executable(host host/host.c host/image.c host/image.h host/source.c host/source.h
+               src/fb.c src/fb.h src/vis_api.h)
 target_link_libraries(host PRIVATE user32 gdi32)
 
 add_executable(fb_test host/fb_test.c host/image.c host/image.h src/fb.c src/fb.h)
+
+add_executable(audio_test host/audio_test.c host/source.c host/source.h
+               src/audio.c src/audio.h src/recording.h)
