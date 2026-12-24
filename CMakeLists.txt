@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vis_c64demo C)
+project(vis_c64demo VERSION 0.1.0 LANGUAGES C)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR

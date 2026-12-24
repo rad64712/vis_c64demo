@@ -14,7 +14,9 @@ random but choreographed combinations, driven by the music.
 - CMake + MSVC, static runtime (`/MT`, `/MTd` for debug). No redistributable DLLs.
 - Use `sdk/vis.h`. It comes from the Geiss plugin repo (3-clause BSD, keep its
   license notice), because the Winamp SDK doesn't include it. Never recreate it from
-  memory. If it is missing, stop and ask me. `sdk/wa_ipc.h` is from the Winamp 5.55 SDK.
+  memory. If it is missing, stop and ask me.
+- Winamp messages are in our own `src/winamp_ipc.h`. Add only the ones we use.
+- This repo is public. Never commit the SDK's `wa_ipc.h`, music files or build output.
 - The target is Winamp 2.95. Test only with the copy in `C:\dev\winamp-test`, and never
   touch the install in Program Files. Deploy with `tools/deploy.ps1` while Winamp is
   closed, because a loaded DLL is locked.
@@ -25,6 +27,7 @@ random but choreographed combinations, driven by the music.
 ## Commands
 Configure: `cmake -S . -B build -A Win32`
 Build:     `cmake --build build --config Debug`
+Package:   `tools/package.ps1` (builds and tests Release, then zips it)
 
 Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 (machine must be x86).
