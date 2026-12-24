@@ -4,6 +4,7 @@
 #include "fb.h"
 #include "image.h"
 #include "source.h"
+#include "winamp_ipc.h"
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,8 @@ static struct {
     int signal, channels, frames, cycles, close_at;
     int saves[MAX_SAVES], save_count;
     int press_key, press_at;
+    char *title, *next_title; /* what the stand-in for Winamp answers */
+    int mute;                 /* it does not answer at all */
 } opt;
 
 static HMODULE dll;
@@ -102,20 +105,15 @@ static int palette_index(DWORD rgb)
     return i < 16 ? i : -1;
 }
 
-static int is_trace(int color)
-{
-    return color == C64_LIGHT_GREEN || color == C64_YELLOW;
-}
-
 /* Checks the C64 rules: 16 colors, whole-number scale, a border that covers all
-** drawing and continues to the window edges. Then checks the oscilloscope. */
+** drawing and continues to the window edges. */
 static void check_image(const Image *im)
 {
     static signed char px[FB_H][FB_W];
     int scale = max(1, min(im->w / FB_W, im->h / FB_H));
     int left = (im->w - FB_W * scale) / 2, top = (im->h - FB_H * scale) / 2;
     int bad_color = 0, uneven = 0, bad_margin = 0, bad_border = 0;
-    int rows = 0, cols = 0, row_pct, col_pct, x, y;
+    int seen[16] = {0}, colors = 0, x, y;
 
     if (left < 0 || top < 0) {
         fail("the window is smaller than the picture");
@@ -142,6 +140,8 @@ static void check_image(const Image *im)
             if (y < SCREEN_Y || y >= SCREEN_Y + SCREEN_H
                 || x < SCREEN_X || x >= SCREEN_X + SCREEN_W)
                 bad_border += px[y][x] != px[y][0];
+            else
+                seen[px[y][x]] = 1;
         }
     if (bad_color)
         fail("colors outside the C64 palette, or unpainted pixels");
@@ -152,29 +152,26 @@ static void check_image(const Image *im)
     if (bad_border)
         fail("something is drawn over the border");
 
-    /* Only the traces are light green or yellow. */
-    for (y = 0; y < SCREEN_H; y++) {
-        for (x = 0; x < SCREEN_W && !is_trace(px[SCREEN_Y + y][SCREEN_X + x]); x++)
-            ;
-        rows += x < SCREEN_W;
-    }
-    for (x = 0; x < SCREEN_W; x++) {
-        for (y = 0; y < SCREEN_H && !is_trace(px[SCREEN_Y + y][SCREEN_X + x]); y++)
-            ;
-        cols += y < SCREEN_H;
-    }
-    row_pct = rows * 100 / SCREEN_H;
-    col_pct = cols * 100 / SCREEN_W;
-    printf("  %dx%d at %dx, trace covers %d%% of columns, %d%% of rows\n",
-           im->w, im->h, scale, col_pct, row_pct);
-    if (col_pct < 100)
-        fail("the trace has gaps or is missing");
-    if (opt.signal == SIG_SINE && row_pct < 50)
-        fail("a loud sine is drawn too flat");
-    if (opt.signal == SIG_QUIET && (row_pct < 5 || row_pct > 25))
-        fail("a quiet sine has the wrong height (sign error in the samples?)");
-    if (opt.signal == SIG_SILENCE && row_pct > 5)
-        fail("silence is not a flat line");
+    for (x = 0; x < 16; x++)
+        colors += seen[x];
+    printf("  %dx%d at %dx, %d colors on the screen\n", im->w, im->h, scale, colors);
+    if (colors < 3)
+        fail("the screen is almost empty");
+}
+
+/* A number that changes with the picture, 0 on failure. */
+static unsigned picture_hash(HWND hwnd)
+{
+    unsigned hash = 2166136261u;
+    Image im;
+    int i;
+
+    if (!capture(hwnd, &im))
+        return 0;
+    for (i = 0; i < im.w * im.h; i++)
+        hash = (hash ^ im.px[i]) * 16777619u;
+    free(im.px);
+    return hash;
 }
 
 static void save_image(const Image *im, const char *what)
@@ -296,6 +293,8 @@ static unsigned __stdcall vis_thread(void *arg)
     HWND hwnd = NULL;
     int frame = 0, stopped = 0, i;
     int frames = opt.frames;
+    unsigned first_picture = 0;
+    double longest = 0;
     LARGE_INTEGER t0, t1, freq;
 
     (void)arg;
@@ -331,9 +330,22 @@ static unsigned __stdcall vis_thread(void *arg)
         /* Only what the module asked for, as Winamp does. */
         source_fill(&source, play_time(), mod->waveformData, mod->waveformNch,
                     mod->spectrumData, mod->spectrumNch);
-        if (mod->Render(mod) != 0) {
-            fail("Render asked to stop");
-            break;
+        if (cycle == 0 && opt.next_title && frame == frames / 2)
+            opt.title = opt.next_title; /* the track changes */
+        {
+            double start = play_time();
+            int result = mod->Render(mod);
+            longest = max(longest, play_time() - start);
+            if (result != 0) {
+                fail("Render asked to stop");
+                break;
+            }
+        }
+        if (cycle == 0 && frames > 20) {
+            if (frame == 10)
+                first_picture = picture_hash(hwnd);
+            else if (frame == frames - 1 && picture_hash(hwnd) == first_picture)
+                fail("the picture does not move");
         }
         if (cycle == 0 && frames && frame == 5)
             check_resize(hwnd);
@@ -353,8 +365,11 @@ static unsigned __stdcall vis_thread(void *arg)
     }
     QueryPerformanceCounter(&t1);
     if (cycle == 0)
-        printf("%d frames, %.1f fps\n", frame,
-               frame * (double)freq.QuadPart / (double)(t1.QuadPart - t0.QuadPart));
+        printf("%d frames, %.1f fps, longest Render %.0f ms\n", frame,
+               frame * (double)freq.QuadPart / (double)(t1.QuadPart - t0.QuadPart),
+               longest * 1000);
+    if (frames && longest > 0.5)
+        fail("Render blocked for more than half a second");
 
     if (cycle == 0 && opt.close_at >= 0) {
         if (!stopped)
@@ -378,6 +393,10 @@ static LRESULT CALLBACK parent_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_KEYDOWN && wp == 'X')
         parent_got_key = 1;
+    if (msg == WM_WA_IPC && lp == IPC_GETLISTPOS)
+        return 0;
+    if (msg == WM_WA_IPC && lp == IPC_GETPLAYLISTTITLE)
+        return (LRESULT)opt.title; /* NULL without --title */
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
@@ -414,8 +433,10 @@ static void run_cycle(void)
         fail("could not start the vis thread");
         return;
     }
-    while (MsgWaitForMultipleObjects(1, &thread, FALSE, 100, QS_ALLINPUT) != WAIT_OBJECT_0) {
-        pump();
+    while (MsgWaitForMultipleObjects(1, &thread, FALSE, 100, opt.mute ? 0 : QS_ALLINPUT)
+           != WAIT_OBJECT_0) {
+        if (!opt.mute)
+            pump();
         if (heartbeat != last) {
             last = heartbeat;
             since = GetTickCount();
@@ -433,11 +454,13 @@ static int usage(void)
         "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix] [--channels 1|2]\n"
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
-        "     [--press KEY@F]\n"
+        "     [--press KEY@F] [--title TEXT[|TEXT]] [--mute 1]\n"
         "--wav plays a 16-bit PCM file, mono or stereo, in place of a test signal.\n"
         "Without --frames it runs until the window is closed or the WAV file ends.\n"
         "--press presses a key, given as its Windows key code, after a frame: 120@50\n"
         "is F9, the overlay switch.\n"
+        "--title is what Winamp says is playing; the part after | follows halfway.\n"
+        "--mute makes Winamp not answer, as when it waits for the plugin to stop.\n"
         "--close-at presses Esc after frame F and expects the plugin to stop.\n");
     return EXIT_USAGE;
 }
@@ -484,6 +507,13 @@ static int parse_args(int argc, char **argv)
             opt.out = value;
         } else if (!strcmp(name, "--cycles")) {
             opt.cycles = atoi(value);
+        } else if (!strcmp(name, "--title")) {
+            opt.title = value;
+            opt.next_title = strchr(value, '|');
+            if (opt.next_title)
+                *opt.next_title++ = 0;
+        } else if (!strcmp(name, "--mute")) {
+            opt.mute = atoi(value);
         } else if (!strcmp(name, "--press")) {
             if (sscanf(value, "%d@%d", &opt.press_key, &opt.press_at) != 2)
                 return 0;

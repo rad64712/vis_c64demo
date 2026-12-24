@@ -23,9 +23,17 @@ add_compile_options(/W4 /WX /wd5105)
 add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 include_directories(sdk src)
 
+# Everything that draws. Shared by the plugin and effect_test.
+set(DEMO_SOURCES
+    src/demo.c src/demo.h src/fb.c src/fb.h src/font.c src/font.h
+    src/sprite.c src/sprite.h src/title.c src/title.h src/winamp_ipc.h
+    src/effects/effect.h src/effects/scroller.h
+    src/effects/chain.c src/effects/plasma.c src/effects/raster.c
+    src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)
+
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h
-            src/audio.c src/audio.h src/fb.c src/fb.h src/overlay.c src/overlay.h
-            src/recorder.c src/recorder.h src/recording.h)
+            src/audio.c src/audio.h src/overlay.c src/overlay.h
+            src/recorder.c src/recorder.h src/recording.h ${DEMO_SOURCES})
 target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
 
 add_executable(host host/host.c host/image.c host/image.h host/source.c host/source.h
@@ -36,3 +44,7 @@ add_executable(fb_test host/fb_test.c host/image.c host/image.h src/fb.c src/fb.
 
 add_executable(audio_test host/audio_test.c host/source.c host/source.h
                src/audio.c src/audio.h src/recording.h)
+
+add_executable(effect_test host/effect_test.c host/image.c host/image.h
+               src/audio.h ${DEMO_SOURCES})
+target_link_libraries(effect_test PRIVATE user32)

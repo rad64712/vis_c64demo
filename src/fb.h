@@ -30,6 +30,11 @@ typedef struct {
 
 extern const DWORD fb_palette[16]; /* 0x00RRGGBB */
 
+/* Color ramps from black to white. Effects take their colors from these. */
+#define FB_RAMPS 4
+#define FB_RAMP_LEN 7
+extern const unsigned char fb_ramps[FB_RAMPS][FB_RAMP_LEN];
+
 /* Sets the same border and background color on every raster line. */
 void fb_set_colors(Framebuffer *fb, int border, int background);
 

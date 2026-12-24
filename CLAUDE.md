@@ -46,6 +46,9 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/plugin.c`    Winamp glue: header, module, Init/Render/Quit/Config, window
 - `src/fb.c`        384x272 8-bit indexed framebuffer (320x200 screen plus border),
                     fixed 16-color C64 palette, integer-scaled through a 32-bit DIB
+- `src/demo.c`      combines the effects into layers; the title seeds everything
+- `src/sprite.c`    24x21 sprites, at most 8 per raster line; `src/font.c` 8x8 characters
+- `src/title.c`     track title from Winamp, with a timeout: never use plain SendMessage
 - `src/audio.c`     smoothed bass, mid, treble, energy, beat flag; no Windows calls
 - `src/overlay.c`   debug view of the audio analysis, F9 toggles it
 - `src/recorder.c`  Debug builds: F8 records Winamp's raw data to `%TEMP%`
@@ -54,6 +57,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `host/host.c`     32-bit test host EXE
 - `host/source.c`   test signals and WAV files, delivered the way Winamp does
 - `host/audio_test.c`  beat detection test; also clicks for WAV files, F8 replays
+- `host/effect_test.c`  effects: C64 rules, same motion at any frame rate, titles, pictures
 - `host/fb_test.c`  framebuffer test: palette, clipping, border, raster line colors
 
 ## Test host
@@ -66,6 +70,8 @@ Inspect saved frames before claiming that an effect works.
 - Fake the VIC-II with strict rules. Do not emulate it.
 - 16 fixed colors, per-raster-line color changes, 24x21 sprites, 8x8 character text.
 - Target about 50 fps. All motion uses elapsed time, never frame count.
+- At most three large flashes per second, for all effects together: faster flashing can
+  trigger seizures.
 - Write original graphics, fonts and effects. Do not copy assets from existing demos.
 
 ## Director
@@ -81,8 +87,13 @@ Inspect saved frames before claiming that an effect works.
 2. Indexed framebuffer, palette, border
 3. Audio analysis with a debug overlay; report missed and false beats at 120 BPM
 4. Raster bars, sine scroller (track title), sprite chain
-5. Beat clock, director and transitions, then more effects. The beat clock learns the
-   tempo from detected beats, fills in skipped ones, ignores phantoms between beats,
-   and reports when there is no clear beat.
+5. Beat clock, director and transitions. The beat clock learns the tempo from detected
+   beats, fills in skipped ones, ignores phantoms between beats, and reports when there
+   is no clear beat. Also: line shifter (bends or tears the finished picture), fake boot
+   screen that types the track title, quiet mode with a blinking cursor, and two
+   transitions (mosaic, raster wipe).
+6. 3D points and lines: vector morph, dot sphere, landscape. Also twister and DYCP.
+7. Lookup tables: rotozoomer, tunnel, kaleidoscope, checkerboard floor. Also fire.
+8. Configuration dialog and first public release
 
-Current milestone: 4
+Current milestone: 5

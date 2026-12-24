@@ -146,6 +146,8 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
     if (treble > AUDIO_BINS)
         treble = AUDIO_BINS;
 
+    a->waveform = waveform;
+    a->channels = 1 + stereo;
     bass = bass_strength(waveform, 1 + stereo, rate);
     a->bass = level(&a->peak[0], a->bass, bass, 0.5f, dt);
     a->mid = level(&a->peak[1], a->mid, band_mean(s, low, mid), 0.25f, dt);

@@ -10,6 +10,8 @@ typedef struct {
     float bass, mid, treble, energy; /* 0..1, relative to the recent maximum */
     int beat;                        /* 1 only in the frame that detects a beat */
     float onset, threshold;          /* what the beat detector compares */
+    const unsigned char (*waveform)[AUDIO_SAMPLES]; /* the block of the last update */
+    int channels;
 
     /* internal */
     float peak[4];                   /* recent maximum of each level */

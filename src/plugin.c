@@ -1,17 +1,21 @@
-/* Winamp glue: header, module, window. Draws an oscilloscope for now. */
+/* Winamp glue: header, module, window, keys. */
 #include "vis_api.h"
 #include "audio.h"
+#include "demo.h"
 #include "fb.h"
 #include "overlay.h"
 #include "recorder.h"
+#include "title.h"
 #include <mmsystem.h>
 #include <stdio.h>
+#include <string.h>
 
 #define DEFAULT_SCALE 2
-#define SAMPLES 576
+
+#define FRAME_MS 20 /* 50 fps */
 
 #ifdef _DEBUG
-#define DEBUG_KEYS 1 /* F8 records, and the overlay starts switched on */
+#define DEBUG_KEYS 1 /* F4-F7 switch layers, F8 records */
 #else
 #define DEBUG_KEYS 0
 #endif
@@ -38,6 +42,8 @@ static struct {
     Audio audio;
     Overlay overlay;
     BOOL show_overlay;
+    char title[TITLE_SIZE];
+    float next_title_check; /* seconds */
     LARGE_INTEGER last_frame; /* 0 before the first one */
     BOOL fine_timer; /* timeBeginPeriod(1) is active */
     BOOL quitting;
@@ -47,7 +53,7 @@ static winampVisModule g_module = {
     "C64 Demo",
     NULL, NULL, 0, 0, /* hwndParent, hDllInstance, sRate, nCh: set by Winamp */
     20,               /* latencyMs */
-    20,               /* delayMs */
+    FRAME_MS,         /* delayMs, see plan_next_frame */
     2,                /* spectrumNch */
     2,                /* waveformNch */
     {{0}}, {{0}},
@@ -113,42 +119,11 @@ static void present(HDC dc, HWND hwnd)
     StretchBlt(dc, x, y, FB_W * scale, FB_H * scale, g.dc, 0, 0, FB_W, FB_H, SRCCOPY);
 }
 
-/* Each column spans every sample it covers plus the last one of the column
-** before, so the trace has no gaps and no peak is skipped. */
-static void draw_trace(const unsigned char *data, int center, int half, int color)
+static void draw_picture(void)
 {
-    int x, i = 0;
-
-    for (x = 0; x < SCREEN_W; x++) {
-        int last = x * (SAMPLES - 1) / (SCREEN_W - 1);
-        int lo = 127, hi = -128, y0, y1;
-
-        for (;; i++) {
-            /* Declared unsigned in vis.h, but the samples are signed. */
-            int s = (signed char)data[i];
-            if (s < lo) lo = s;
-            if (s > hi) hi = s;
-            if (i >= last)
-                break;
-        }
-        y0 = center - hi * half / 128;
-        y1 = center - lo * half / 128;
-        fb_rect(&g.fb, x, y0, 1, y1 - y0 + 1, color);
-    }
-}
-
-static void draw_picture(const winampVisModule *mod)
-{
-    fb_set_colors(&g.fb, C64_LIGHT_BLUE, C64_BLUE);
-    fb_clear(&g.fb);
+    demo_draw(&g.fb);
     if (g.show_overlay)
         overlay_draw(&g.overlay, &g.audio, &g.fb);
-    if (mod->nCh < 2) {
-        draw_trace(mod->waveformData[0], SCREEN_H / 2, SCREEN_H / 2 - 4, C64_LIGHT_GREEN);
-    } else {
-        draw_trace(mod->waveformData[0], SCREEN_H / 4, SCREEN_H / 4 - 4, C64_LIGHT_GREEN);
-        draw_trace(mod->waveformData[1], SCREEN_H * 3 / 4, SCREEN_H / 4 - 4, C64_YELLOW);
-    }
     fb_cover_border(&g.fb);
     GdiFlush(); /* GDI must be done with the DIB before we write to it */
     fb_to_rgb(&g.fb, g.pixels);
@@ -223,6 +198,21 @@ static void snap_size(HWND hwnd, WPARAM edge, RECT *r)
         r->bottom = r->top + h;
 }
 
+static BOOL is_own_key(WPARAM key)
+{
+    return key == VK_F9 || (DEBUG_KEYS && key >= VK_F4 && key <= VK_F8);
+}
+
+static void own_key(WPARAM key)
+{
+    if (key == VK_F9)
+        g.show_overlay = !g.show_overlay;
+    else if (key == VK_F8)
+        recorder_toggle();
+    else
+        demo_next(LAYER_BACKGROUND + (int)(key - VK_F4));
+}
+
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -254,19 +244,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DestroyWindow(hwnd);
             return 0;
         }
-        if (wp == VK_F9 || (DEBUG_KEYS && wp == VK_F8)) {
-            if (lp & 0x40000000)
-                return 0; /* key repeat */
-            if (wp == VK_F9)
-                g.show_overlay = !g.show_overlay;
-            else
-                recorder_toggle();
+        if (is_own_key(wp)) {
+            if (!(lp & 0x40000000)) /* not a key repeat */
+                own_key(wp);
             return 0;
         }
         PostMessageA(g.winamp, msg, wp, lp); /* player shortcuts keep working */
         return 0;
     case WM_KEYUP:
-        if (wp != VK_ESCAPE && wp != VK_F9 && !(DEBUG_KEYS && wp == VK_F8))
+        if (wp != VK_ESCAPE && !is_own_key(wp))
             PostMessageA(g.winamp, msg, wp, lp);
         return 0;
     case WM_DESTROY:
@@ -342,12 +328,12 @@ static int init(winampVisModule *mod)
         return 1; /* already running */
     g.inst = mod->hDllInstance;
     g.winamp = mod->hwndParent;
-    g.show_overlay = DEBUG_KEYS;
     if (!create_picture()) {
         quit(mod);
         return 1;
     }
-    draw_picture(mod); /* so that the new window does not start out black */
+    demo_start("");
+    draw_picture(); /* so that the new window does not start out black */
     if (!create_window()) {
         quit(mod);
         return 1;
@@ -368,7 +354,40 @@ static float frame_time(void)
     if (g.last_frame.QuadPart)
         dt = (double)(now.QuadPart - g.last_frame.QuadPart) / (double)freq.QuadPart;
     g.last_frame = now;
-    return (float)dt;
+    return (float)min(dt, 0.25); /* dragging the window stops everything for a while */
+}
+
+/* Winamp waits delayMs after each frame, so take off the time spent on this one, and
+** about 1 ms that a wait takes too long. Leave some time for Winamp itself. */
+static void plan_next_frame(winampVisModule *mod)
+{
+    LARGE_INTEGER now, freq;
+    int spent;
+
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    spent = (int)((now.QuadPart - g.last_frame.QuadPart) * 1000 / freq.QuadPart);
+    mod->delayMs = max(5, FRAME_MS - 1 - spent);
+}
+
+/* Restarts the demo when the track changes. Asks rarely, and even less often if
+** Winamp does not answer, because each question may then cost a few frames. */
+static void check_title(float dt)
+{
+    char title[TITLE_SIZE];
+
+    g.next_title_check -= dt;
+    if (g.next_title_check > 0)
+        return;
+    if (!title_get(g.winamp, title)) {
+        g.next_title_check = 3;
+        return;
+    }
+    g.next_title_check = 1;
+    if (strcmp(title, g.title)) {
+        strcpy(g.title, title);
+        demo_start(title);
+    }
 }
 
 static int render(winampVisModule *mod)
@@ -381,9 +400,11 @@ static int render(winampVisModule *mod)
 
     dt = frame_time();
     audio_update(&g.audio, mod->spectrumData, mod->waveformData, mod->nCh, mod->sRate, dt);
+    check_title(dt);
+    demo_update(dt, &g.audio);
     overlay_update(&g.overlay, &g.audio, dt);
     recorder_add(mod, dt, g.audio.beat);
-    draw_picture(mod);
+    draw_picture();
     dc = GetDC(g.hwnd);
     if (dc) {
         present(dc, g.hwnd);
@@ -392,6 +413,7 @@ static int render(winampVisModule *mod)
 #ifdef _DEBUG
     show_frame_rate();
 #endif
+    plan_next_frame(mod);
     return 0;
 }
 

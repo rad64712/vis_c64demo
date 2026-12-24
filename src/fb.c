@@ -7,6 +7,13 @@ const DWORD fb_palette[16] = {
     0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284, 0x6C5EB5, 0x959595
 };
 
+const unsigned char fb_ramps[FB_RAMPS][FB_RAMP_LEN] = {
+    { C64_BLACK, C64_BLUE, C64_PURPLE, C64_LIGHT_BLUE, C64_CYAN, C64_LIGHT_GREEN, C64_WHITE },
+    { C64_BLACK, C64_BROWN, C64_RED, C64_ORANGE, C64_LIGHT_RED, C64_YELLOW, C64_WHITE },
+    { C64_BLACK, C64_BLUE, C64_DARK_GREY, C64_GREEN, C64_CYAN, C64_LIGHT_GREEN, C64_WHITE },
+    { C64_BLACK, C64_BLUE, C64_RED, C64_PURPLE, C64_LIGHT_RED, C64_LIGHT_GREY, C64_WHITE }
+};
+
 void fb_set_colors(Framebuffer *fb, int border, int background)
 {
     memset(fb->border, border & 15, sizeof fb->border);

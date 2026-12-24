@@ -16,6 +16,8 @@ if ($LASTEXITCODE) { throw 'The build failed' }
 $bin = "$build\bin\Release"
 & "$bin\fb_test.exe"
 if ($LASTEXITCODE) { throw 'The framebuffer test failed' }
+& "$bin\effect_test.exe"
+if ($LASTEXITCODE) { throw 'The effect test failed' }
 & "$bin\audio_test.exe" --scale mp3
 if ($LASTEXITCODE) { throw 'The beat detection test failed' }
 foreach ($signal in 'sine', 'quiet', 'silence') {
