@@ -3,9 +3,12 @@
 #include "audio.h"
 #include "beatclock.h"
 #include "demo.h"
+#include "dialog.h"
+#include "effects/screens.h"
 #include "fb.h"
 #include "overlay.h"
 #include "recorder.h"
+#include "settings.h"
 #include "title.h"
 #include <mmsystem.h>
 #include <stdio.h>
@@ -15,6 +18,8 @@
 
 #define FRAME_MS 20 /* 50 fps */
 #define IDLE_MS 400 /* without a call from Winamp for so long, music has stopped */
+
+#define WM_NEW_SETTINGS (WM_APP + 1) /* from the dialog, which runs on another thread */
 
 #ifdef _DEBUG
 #define DEBUG_KEYS 1 /* F3 next change, F4-F7 switch layers, F8 records */
@@ -44,7 +49,10 @@ static struct {
     Audio audio;
     BeatClock clock;
     Overlay overlay;
-    BOOL show_overlay;
+    BOOL show_overlay, show_about;
+    Settings settings;
+    BOOL full_screen;
+    WINDOWPLACEMENT before; /* where the window was before full screen */
     char title[TITLE_SIZE];
     float next_title_check; /* seconds */
     LARGE_INTEGER last_frame; /* 0 before the first one */
@@ -130,6 +138,8 @@ static void draw_picture(void)
     demo_draw(&g.fb);
     if (g.show_overlay)
         overlay_draw(&g.overlay, &g.audio, &g.clock, &g.fb);
+    if (g.show_about)
+        about_draw(&g.fb);
     fb_cover_border(&g.fb);
     GdiFlush(); /* GDI must be done with the DIB before we write to it */
     fb_to_rgb(&g.fb, g.pixels);
@@ -204,14 +214,75 @@ static void snap_size(HWND hwnd, WPARAM edge, RECT *r)
         r->bottom = r->top + h;
 }
 
+/* Applies "always on top", which a full screen needs no less than a window. */
+static void set_order(void)
+{
+    SetWindowPos(g.hwnd, g.settings.on_top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static void toggle_full_screen(void)
+{
+    LONG_PTR style = GetWindowLongPtrA(g.hwnd, GWL_STYLE);
+    MONITORINFO mi = { sizeof mi };
+
+    if (g.full_screen) {
+        g.full_screen = FALSE;
+        SetWindowLongPtrA(g.hwnd, GWL_STYLE,
+                          (style & ~(LONG_PTR)WS_POPUP) | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(g.hwnd, &g.before);
+        SetWindowPos(g.hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER
+                     | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return;
+    }
+    g.before.length = sizeof g.before;
+    if (!GetWindowPlacement(g.hwnd, &g.before)
+        || !GetMonitorInfoA(MonitorFromWindow(g.hwnd, MONITOR_DEFAULTTONEAREST), &mi))
+        return;
+    g.full_screen = TRUE;
+    /* A maximized window would keep the size of the work area. */
+    if (g.before.showCmd == SW_SHOWMAXIMIZED)
+        ShowWindow(g.hwnd, SW_RESTORE);
+    style = GetWindowLongPtrA(g.hwnd, GWL_STYLE);
+    SetWindowLongPtrA(g.hwnd, GWL_STYLE, (style & ~(LONG_PTR)WS_OVERLAPPEDWINDOW) | WS_POPUP);
+    SetWindowPos(g.hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                 mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+                 SWP_FRAMECHANGED);
+    set_order();
+}
+
+static void store_window(void)
+{
+    WINDOWPLACEMENT now = { sizeof now };
+
+    if (!g.settings.keep_window)
+        return;
+    if (g.full_screen)
+        now = g.before;
+    else if (!GetWindowPlacement(g.hwnd, &now))
+        return;
+    /* If the file cannot be written, the next window simply opens somewhere else. */
+    settings_save_window(&now.rcNormalPosition, now.showCmd == SW_SHOWMAXIMIZED);
+}
+
+static void apply_settings(void)
+{
+    settings_load(&g.settings);
+    demo_set_options(g.settings.effects, g.settings.boot_screen);
+    if (g.hwnd)
+        set_order();
+}
+
 static BOOL is_own_key(WPARAM key)
 {
-    return key == VK_F9 || (DEBUG_KEYS && key >= VK_F3 && key <= VK_F8);
+    return key == VK_F1 || key == VK_F9 || (DEBUG_KEYS && key >= VK_F3 && key <= VK_F8);
 }
 
 static void own_key(WPARAM key)
 {
-    if (key == VK_F9)
+    if (key == VK_F1)
+        g.show_about = !g.show_about;
+    else if (key == VK_F9)
         g.show_overlay = !g.show_overlay;
     else if (key == VK_F8)
         recorder_toggle();
@@ -242,6 +313,25 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         idle_frame();
         return 0;
+    case WM_NEW_SETTINGS:
+        apply_settings();
+        return 0;
+    case WM_LBUTTONDBLCLK:
+        toggle_full_screen();
+        return 0;
+    case WM_SYSKEYDOWN:
+        if (wp == VK_RETURN && !(lp & 0x40000000))
+            toggle_full_screen();
+        break; /* Windows must see it too, or it opens the menu when Alt is released */
+    case WM_SYSCHAR:
+        if (wp != VK_RETURN)
+            break;
+        return 0; /* or Windows would beep */
+    case WM_SETCURSOR:
+        if (!g.full_screen)
+            break;
+        SetCursor(NULL);
+        return TRUE;
     case WM_ENTERSIZEMOVE:
         g.dragging = TRUE; /* Windows now runs its own loop, so Winamp cannot call */
         return 0;
@@ -261,7 +351,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
-            DestroyWindow(hwnd);
+            if (g.full_screen)
+                toggle_full_screen();
+            else
+                DestroyWindow(hwnd);
             return 0;
         }
         if (is_own_key(wp)) {
@@ -276,6 +369,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             PostMessageA(g.winamp, msg, wp, lp);
         return 0;
     case WM_DESTROY:
+        store_window();
         g.hwnd = NULL;
         if (!g.quitting)
             PostQuitMessage(0); /* tells Winamp's vis thread to stop */
@@ -288,8 +382,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 static void config(winampVisModule *mod)
 {
-    MessageBoxA(mod->hwndParent, "There is nothing to configure yet.", TITLE,
-                MB_OK | MB_ICONINFORMATION);
+    HWND window;
+
+    if (!dialog_settings(mod->hwndParent))
+        return;
+    /* The demo belongs to another thread, so let that one read the new settings. If there
+    ** is no demo now, init does. */
+    window = g.hwnd;
+    if (window)
+        PostMessageA(window, WM_NEW_SETTINGS, 0, 0);
 }
 
 static BOOL create_picture(void)
@@ -321,6 +422,7 @@ static BOOL create_window(void)
     RECT rc = { 0, 0, FB_W * DEFAULT_SCALE, FB_H * DEFAULT_SCALE };
 
     wc.cbSize = sizeof wc;
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = g.inst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
@@ -338,7 +440,17 @@ static BOOL create_window(void)
                              NULL, NULL, g.inst, NULL);
     if (!g.hwnd)
         return FALSE;
-    ShowWindow(g.hwnd, SW_SHOWNORMAL);
+    if (g.settings.keep_window && g.settings.has_window
+        && MonitorFromRect(&g.settings.window, MONITOR_DEFAULTTONULL)) {
+        WINDOWPLACEMENT place = { sizeof place };
+        place.showCmd = g.settings.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+        place.rcNormalPosition = g.settings.window;
+        SetWindowPlacement(g.hwnd, &place);
+    } else {
+        ShowWindow(g.hwnd, SW_SHOWNORMAL);
+    }
+    if (g.settings.on_top)
+        set_order();
     g.last_render = GetTickCount();
     return SetTimer(g.hwnd, 1, FRAME_MS, NULL) != 0; /* ends with the window */
 }
@@ -353,6 +465,7 @@ static int init(winampVisModule *mod)
         quit(mod);
         return 1;
     }
+    apply_settings();
     demo_init();
     draw_picture(); /* so that the new window does not start out black */
     if (!create_window()) {

@@ -6,6 +6,10 @@
 #include "director.h"
 #include "effects/effect.h"
 
+/* What the user allows: see director_allow, and whether a new track gets a boot screen.
+** May be called at any time. A running demo starts over if other effects are allowed. */
+void demo_set_options(const unsigned allowed[LAYER_COUNT], int boot_screen);
+
 /* Forgets everything and starts with the name of the plugin. */
 void demo_init(void);
 

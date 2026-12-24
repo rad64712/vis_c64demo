@@ -1,4 +1,4 @@
-/* The two text screens in C64 colors: loading a track, and waiting for music. */
+/* The text screens in C64 style: loading a track, waiting for music, and About. */
 #ifndef SCREENS_H
 #define SCREENS_H
 
@@ -11,5 +11,8 @@ void boot_draw(Framebuffer *fb);
 
 /* READY. and a cursor that blinks; seconds is how long it has been shown. */
 void quiet_draw(Framebuffer *fb, float seconds);
+
+/* The keys, and who made this. */
+void about_draw(Framebuffer *fb);
 
 #endif

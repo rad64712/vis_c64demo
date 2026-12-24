@@ -14,8 +14,29 @@ colors, and always the same.
 3. Start Winamp and open Preferences (Ctrl+P). Under Plug-ins > Visualization, choose
    "C64 Demo Visualization" and press Start.
 
-Esc closes the window, and F9 shows what the plugin hears: levels, beats and tempo.
+## Keys
+
+| Key | What it does |
+|---|---|
+| F1 | About page with the keys |
+| F9 | Shows what the plugin hears: levels, beats and tempo |
+| Alt+Enter or double-click | Full screen |
+| Esc | Leaves full screen, then closes the window |
+
 Other keys go to Winamp, so the player shortcuts still work.
+
+## Settings
+
+In the Winamp preferences, select the plugin and press Configure. You can choose which
+effects may appear, turn off the boot screen, keep the window on top, and decide whether
+it remembers its place. Changes apply at once, even while the demo runs. Some effects
+need a partner: vector shapes and the dot sphere, for example, appear only over raster
+bars, the checkerboard floor or fire.
+
+The settings are in `vis_c64demo.ini` next to the DLL. Delete that file to get the
+defaults back.
+
+## Flashing light
 
 The plugin limits large flashes to three a second, but it is still full of moving
 colors. Please don't use it if you are sensitive to flashing light.
@@ -43,7 +64,11 @@ run `tools/package.ps1` in PowerShell.
 
 An exit code of 0 means that every check passed. Run `host.exe --help` for all options.
 
+`config_test.exe` clicks through the settings dialog and checks what it stores.
+
 ## License
+
+Made by Radek and Claude.
 
 The code is under the MIT license, see `LICENSE`. `sdk/vis.h` is by Ryan Geiss and under
 the 3-clause BSD license, see `THIRD-PARTY-NOTICES.txt`.

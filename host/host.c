@@ -3,6 +3,7 @@
 #include "vis_api.h"
 #include "fb.h"
 #include "image.h"
+#include "sandbox.h"
 #include "source.h"
 #include "winamp_ipc.h"
 #include <process.h>
@@ -231,6 +232,51 @@ static void check_odd_sizes(HWND hwnd)
     ShowWindow(hwnd, SW_RESTORE);
 }
 
+static void check_full_screen(HWND hwnd)
+{
+    MONITORINFO mi = { sizeof mi };
+    RECT before, now;
+    LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_STYLE);
+    Image im;
+
+    GetWindowRect(hwnd, &before);
+    GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+    printf("full screen:\n");
+    SendMessageA(hwnd, WM_LBUTTONDBLCLK, 0, 0);
+    GetWindowRect(hwnd, &now);
+    if (!EqualRect(&now, &mi.rcMonitor))
+        fail("full screen does not cover the monitor");
+    if (capture(hwnd, &im)) {
+        if (im.w != now.right - now.left || im.h != now.bottom - now.top)
+            fail("full screen has a frame");
+        check_image(&im);
+        free(im.px);
+    } else {
+        fail("could not capture the full screen");
+    }
+    SendMessageA(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    if (!IsWindow(hwnd)) {
+        fail("Esc closes the window instead of leaving full screen");
+        return;
+    }
+    GetWindowRect(hwnd, &now);
+    if (!EqualRect(&now, &before) || GetWindowLongPtrA(hwnd, GWL_STYLE) != style)
+        fail("the window does not come back from full screen as it was");
+
+    ShowWindow(hwnd, SW_MAXIMIZE);
+    SendMessageA(hwnd, WM_SYSKEYDOWN, VK_RETURN, 1 << 29);
+    GetWindowRect(hwnd, &now);
+    if (!EqualRect(&now, &mi.rcMonitor) || IsZoomed(hwnd))
+        fail("Alt+Enter does not lead from a maximized window to full screen");
+    SendMessageA(hwnd, WM_SYSKEYDOWN, VK_RETURN, 1 << 29);
+    if (!IsZoomed(hwnd))
+        fail("the window is no longer maximized after full screen");
+    ShowWindow(hwnd, SW_RESTORE);
+    GetWindowRect(hwnd, &now);
+    if (!EqualRect(&now, &before))
+        fail("the window has another place after full screen");
+}
+
 /* Drags window edges the way Windows does (WM_SIZING, then the new size) and
 ** expects the picture to fill the window every time. */
 static void check_resize(HWND hwnd)
@@ -275,6 +321,7 @@ static void check_resize(HWND hwnd)
         free(im.px);
     }
     check_odd_sizes(hwnd);
+    check_full_screen(hwnd);
     SetWindowPos(hwnd, NULL, start.left, start.top, start.right - start.left,
                  start.bottom - start.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -627,6 +674,10 @@ int main(int argc, char **argv)
         return EXIT_CHECK;
     }
 
+    if (!sandbox_enter(opt.dll)) {
+        fprintf(stderr, "FAIL: could not copy %s (error %lu)\n", opt.dll, GetLastError());
+        return EXIT_CHECK;
+    }
     dll = LoadLibraryA(opt.dll);
     if (!dll) {
         fprintf(stderr, "FAIL: could not load %s (error %lu)\n", opt.dll, GetLastError());
@@ -670,6 +721,7 @@ int main(int argc, char **argv)
         fail("keys are not passed on to Winamp");
 
     FreeLibrary(dll);
+    sandbox_leave();
     source_close(&source);
     DestroyWindow(parent);
     printf(failures ? "%ld check(s) FAILED\n" : "OK\n", failures);

@@ -341,6 +341,118 @@ static void test_director(void)
     check(changes > 1000, "director", "too few changes");
 }
 
+static const unsigned ALL[LAYER_COUNT] = {
+    (1u << BACKGROUNDS) - 1, (1u << MAINS) - 1, (1u << TEXTS) - 1, 1, 1
+};
+
+/* 1 if this pair can appear when only these effects are allowed. */
+static int pair_fits(int background, int main)
+{
+    int layers[LAYER_COUNT] = { background, main, -1, -1, -1 };
+    return director_fits(layers);
+}
+
+/* Every selection of backgrounds and main effects that the user can make, with random
+** others: the director must always end, show only what is allowed, and show all of it
+** that has a partner. */
+static void test_selections(void)
+{
+    static BeatClock clock;
+    static Audio audio;
+    unsigned b, m, rng = 1;
+    int n, i, k, sets = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0;
+
+    for (b = 1; b <= ALL[0]; b++)
+        for (m = 0; m <= ALL[1]; m++) {
+            unsigned allowed[LAYER_COUNT] = { b, m }, seen[LAYER_COUNT] = {0};
+            int layers[LAYER_COUNT];
+
+            for (i = LAYER_TEXT; i < LAYER_COUNT; i++)
+                allowed[i] = rng_next(&rng) >> 8 & ALL[i];
+            director_allow(allowed);
+            director_start(rng_next(&rng), layers);
+            for (n = 0; n < 250; n++) {
+                Decision d;
+                for (i = 0; i < LAYER_COUNT; i++)
+                    if (layers[i] >= 0) {
+                        forbidden += !(allowed[i] >> layers[i] & 1);
+                        seen[i] |= 1u << layers[i];
+                    }
+                bad += !director_fits(layers);
+                director_go(); /* the next change at once */
+                director_update(0.02f, &audio, &clock, layers, &d);
+                if (d.change)
+                    layers[d.layer] = d.effect;
+            }
+            missing += seen[LAYER_BACKGROUND] != b || seen[LAYER_TEXT] != allowed[LAYER_TEXT]
+                || seen[LAYER_SHIFTER] != allowed[LAYER_SHIFTER];
+            for (k = 0; k < MAINS; k++) {
+                int partners = 0;
+                for (i = 0; i < BACKGROUNDS; i++)
+                    partners += (b >> i & 1) && pair_fits(i, k);
+                if (m >> k & 1) {
+                    lonely += !partners;
+                    missing += partners && !(seen[LAYER_MAIN] >> k & 1);
+                }
+            }
+            sets++;
+        }
+    director_allow(ALL);
+    printf("selections: %d; %d forbidden effects, %d bad pairs, %d effects never shown; "
+           "%d times a main effect had no partner\n", sets, forbidden, bad, missing, lonely);
+    check(!forbidden, "selections", "an effect appears that is not allowed");
+    check(!bad, "selections", "effects that do not fit");
+    check(!missing, "selections", "an allowed effect never appears");
+}
+
+/* Settings that change in each scene of a running demo. */
+static void test_options(void)
+{
+    static const unsigned few[LAYER_COUNT] = { 1u << BACKGROUND_FIRE, 1u << MAIN_SPHERE };
+    static BeatClock clock;
+    static Audio loud, silent;
+    static Framebuffer fb;
+    int n, before[LAYER_COUNT], i, same = 1;
+
+    loud.energy = 0.5f;
+    silent.silence = 10;
+    demo_set_options(ALL, 0);
+    demo_init();
+    demo_start("OPTIONS");
+    check(demo_scene() == SCENE_SHOW, "options", "a boot screen although it is turned off");
+    demo_set_options(ALL, 1);
+    demo_init();
+    demo_start("OPTIONS");
+    check(demo_scene() == SCENE_BOOT, "options", "no boot screen although it is turned on");
+    demo_set_options(few, 1);
+    check(demo_scene() == SCENE_BOOT, "options", "new settings end the boot screen");
+    demo_change_now();
+    check(demo_layer(LAYER_BACKGROUND) == BACKGROUND_FIRE, "options",
+          "new settings are forgotten after the boot screen");
+    demo_set_options(ALL, 1);
+    for (i = 0; i < LAYER_COUNT; i++)
+        before[i] = demo_layer(i);
+    demo_set_options(ALL, 1);
+    for (i = 0; i < LAYER_COUNT; i++)
+        same &= before[i] == demo_layer(i);
+    check(same, "options", "the same settings again change the demo");
+    demo_set_options(few, 1);
+    check(demo_layer(LAYER_BACKGROUND) == BACKGROUND_FIRE && demo_layer(LAYER_TEXT) < 0,
+          "options", "a running demo ignores new settings");
+    for (n = 0; n < 200; n++) {
+        demo_update(0.02f, n < 100 ? &loud : &silent, &clock);
+        demo_draw(&fb);
+    }
+    check(demo_scene() == SCENE_QUIET, "options", "no quiet screen");
+    demo_set_options(ALL, 1);
+    demo_set_options(few, 1);
+    check(demo_scene() == SCENE_QUIET, "options", "new settings end the quiet screen");
+    demo_update(0.02f, &loud, &clock);
+    check(demo_scene() == SCENE_SHOW && demo_layer(LAYER_BACKGROUND) == BACKGROUND_FIRE,
+          "options", "new settings are forgotten after the quiet screen");
+    demo_set_options(ALL, 1);
+}
+
 static int track(const char *path)
 {
     static Result a;
@@ -580,6 +692,8 @@ int main(int argc, char **argv)
     if (!part || part == 1) {
         test_guard();
         test_director();
+        test_selections();
+        test_options();
         test_no_beat();
         test_silence();
     }

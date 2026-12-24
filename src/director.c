@@ -30,6 +30,13 @@ static struct {
     int calm;           /* it was not loud lately, so a jump may come */
 } s;
 
+static unsigned allowed_effects[LAYER_COUNT] = { ~0u, ~0u, ~0u, ~0u, ~0u };
+
+static int is_allowed(int layer, int effect)
+{
+    return effect < 0 || allowed_effects[layer] >> effect & 1;
+}
+
 /* Which main effects go in front of each background, as bits. NONE: it may stand alone. */
 #define BIT(effect) (1 << ((effect) + 1))
 #define NONE BIT(-1)
@@ -46,11 +53,25 @@ static const int fitting[BACKGROUNDS] = {
     BIT(MAIN_CHAIN) | THIN | NONE        /* fire */
 };
 
+int director_allow(const unsigned effects[LAYER_COUNT])
+{
+    int layer, is_new = 0;
+
+    for (layer = 0; layer < LAYER_COUNT; layer++) {
+        is_new |= allowed_effects[layer] != effects[layer];
+        allowed_effects[layer] = effects[layer];
+    }
+    return is_new;
+}
+
 int director_fits(const int layers[LAYER_COUNT])
 {
     int background = layers[LAYER_BACKGROUND], main = layers[LAYER_MAIN];
 
-    if (!(fitting[background] & BIT(main)))
+    /* The chain goes with everything, so it leads from any pair to any other. Without
+    ** it, each background may stand alone, or some effects could never be reached. */
+    if (!(fitting[background] & BIT(main))
+        && !(main < 0 && !is_allowed(LAYER_MAIN, MAIN_CHAIN)))
         return 0;
     /* The oscilloscope needs a simple picture. */
     return layers[LAYER_SCOPE] < 0
@@ -76,7 +97,7 @@ void director_restart_phrase(void)
 
 void director_start(unsigned seed, int layers[LAYER_COUNT])
 {
-    int paused = s.paused;
+    int paused = s.paused, i;
 
     memset(&s, 0, sizeof s);
     s.rng = seed;
@@ -84,11 +105,25 @@ void director_start(unsigned seed, int layers[LAYER_COUNT])
     s.last_layer = -1;
     s.since_tear = 100;
     layers[LAYER_TEXT] = (rng_next(&s.rng) >> 8) % TEXTS;
+    for (i = 0; i < TEXTS && !is_allowed(LAYER_TEXT, layers[LAYER_TEXT]); i++)
+        layers[LAYER_TEXT] = (layers[LAYER_TEXT] + 1) % TEXTS;
+    if (i == TEXTS)
+        layers[LAYER_TEXT] = -1;
     layers[LAYER_SCOPE] = layers[LAYER_SHIFTER] = -1;
-    do {
+    /* There may be no pair at all, so this must end by itself. */
+    for (i = 0; i < 1000; i++) {
         layers[LAYER_BACKGROUND] = (rng_next(&s.rng) >> 8) % BACKGROUNDS;
         layers[LAYER_MAIN] = (rng_next(&s.rng) >> 8) % MAINS;
-    } while (!director_fits(layers));
+        if (is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND])
+            && is_allowed(LAYER_MAIN, layers[LAYER_MAIN]) && director_fits(layers))
+            break;
+    }
+    if (i == 1000) {
+        layers[LAYER_MAIN] = -1;
+        for (i = 1; i < BACKGROUNDS && !is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND]);
+             i++)
+            layers[LAYER_BACKGROUND] = (layers[LAYER_BACKGROUND] + 1) % BACKGROUNDS;
+    }
     plan_next();
     director_restart_phrase();
 }
@@ -108,7 +143,8 @@ static int allowed(const int layers[LAYER_COUNT], int option)
 {
     int next[LAYER_COUNT];
 
-    if (options[option].layer == s.last_layer)
+    if (options[option].layer == s.last_layer
+        || !is_allowed(options[option].layer, options[option].effect))
         return 0;
     memcpy(next, layers, sizeof next);
     next[options[option].layer] = options[option].effect;
@@ -120,13 +156,17 @@ static int allowed(const int layers[LAYER_COUNT], int option)
 static void choose(const int layers[LAYER_COUNT], Decision *out)
 {
     float weight[OPTIONS], total = 0, at;
-    int i, pick = -1;
+    int i, tries, pick = -1;
 
-    for (i = 0; i < OPTIONS; i++) {
-        int shown = layers[options[i].layer] == options[i].effect;
-        s.age[i] = shown ? 0 : s.age[i] + 1;
-        weight[i] = shown || !allowed(layers, i) ? 0 : options[i].weight * s.age[i];
-        total += weight[i];
+    for (i = 0; i < OPTIONS; i++)
+        s.age[i] = layers[options[i].layer] == options[i].effect ? 0 : s.age[i] + 1;
+    for (tries = 0; tries < 2 && total <= 0; tries++) {
+        if (tries)
+            s.last_layer = -1; /* few effects are allowed: the same layer again */
+        for (i = 0; i < OPTIONS; i++) {
+            weight[i] = allowed(layers, i) ? options[i].weight * s.age[i] : 0;
+            total += weight[i];
+        }
     }
     at = rng_range(&s.rng, 0, total);
     for (i = 0; i < OPTIONS; i++) {

@@ -54,12 +54,15 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/title.c`     track title from Winamp, with a timeout: never use plain SendMessage
 - `src/audio.c`     smoothed bass, mid, treble, energy, beat flag; no Windows calls
 - `src/beatclock.c` learns the tempo and gives steady beats; no Windows calls
+- `src/settings.c`  the user's choices in `vis_c64demo.ini` next to the DLL
+- `src/dialog.c`    settings dialog and About page, on Winamp's main thread; tells the
+                    demo's thread with a message, never touches its data. `src/plugin.rc`
 - `src/overlay.c`   debug view of the audio analysis, F9 toggles it
 - `src/recorder.c`  Debug builds: F8 records Winamp's raw data to `%TEMP%`
 - `src/director.c`  decides when to change which layer; draws nothing
 - `src/transition.c` mosaic and raster wipe; `src/shifter.c` bends and tears lines
 - `src/flashguard.c` keeps back finished pictures that would flash too often
-- `src/effects/screens.c`  boot screen and quiet screen
+- `src/effects/screens.c`  boot screen, quiet screen and About page (F1)
 - `src/effects/field.c`  smooth patterns with two dithered colors per 8x8 cell
 - `src/effects/sky.c`    evening sky in raster lines, for the landscape and the floor
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell
@@ -70,6 +73,8 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
                     grid, clicks for WAV files, F8 replays
 - `host/demo_test.c`  the whole demo with signals or a track: timing, order, flashes
 - `host/effect_test.c`  effects: C64 rules, same motion at any frame rate, titles, pictures
+- `host/config_test.c`  clicks through the settings dialog, with and without a demo
+- `host/sandbox.c`  gives each run its own copy of the DLL and its settings
 - `host/fb_test.c`  framebuffer test: palette, clipping, border, raster line colors
 
 ## Test host

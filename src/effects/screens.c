@@ -2,6 +2,7 @@
 #include "font.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define COLUMNS 40
@@ -23,7 +24,7 @@ static struct {
 
 typedef struct {
     Framebuffer *fb;
-    int column, line;
+    int column, line, color;
 } Cursor;
 
 static void print(Cursor *c, const char *text, int count)
@@ -40,7 +41,7 @@ static void print(Cursor *c, const char *text, int count)
         for (y = 0; y < 8; y++)
             for (x = 0; x < 8; x++)
                 if (font_pixel(*text, x, y))
-                    fb_rect(c->fb, c->column * 8 + x, c->line * 8 + y, 1, 1, C64_LIGHT_BLUE);
+                    fb_rect(c->fb, c->column * 8 + x, c->line * 8 + y, 1, 1, c->color);
         c->column++;
     }
 }
@@ -49,7 +50,7 @@ static void draw_cursor(const Cursor *c, float seconds)
 {
     if (fmodf(seconds, 0.8f) < 0.4f)
         fb_rect(c->fb, c->column % COLUMNS * 8, (c->line + c->column / COLUMNS) * 8, 8, 8,
-                C64_LIGHT_BLUE);
+                c->color);
 }
 
 /* How many characters of a text are typed by now. */
@@ -89,7 +90,7 @@ static void draw_loader(Framebuffer *fb)
 
 void boot_draw(Framebuffer *fb)
 {
-    Cursor c = { fb, 0, 1 };
+    Cursor c = { fb, 0, 1, C64_LIGHT_BLUE };
 
     fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
     if (s.time >= LOADING && s.time < LOADED)
@@ -114,11 +115,59 @@ void boot_draw(Framebuffer *fb)
 
 void quiet_draw(Framebuffer *fb, float seconds)
 {
-    Cursor c = { fb, 0, 1 };
+    Cursor c = { fb, 0, 1, C64_LIGHT_BLUE };
 
     fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
     fb_clear(fb);
     print(&c, "GREETINGS FROM CLAUDE AND RADEK\n\n", 100);
     print(&c, "READY.\n", 100);
     draw_cursor(&c, seconds);
+}
+
+static void print_at(Framebuffer *fb, int column, int line, int color, const char *text)
+{
+    Cursor c = { fb, 0, 0, C64_BLACK };
+    c.column = column;
+    c.line = line;
+    c.color = color;
+    print(&c, text, COLUMNS);
+}
+
+/* A raster bar, bright in the middle, that crosses the border too. */
+static void draw_bar(Framebuffer *fb, int middle, const unsigned char ramp[FB_RAMP_LEN])
+{
+    int i;
+    for (i = 1 - FB_RAMP_LEN; i < FB_RAMP_LEN; i++)
+        fb->border[SCREEN_Y + middle + i] = fb->background[SCREEN_Y + middle + i] =
+            ramp[FB_RAMP_LEN - 1 - abs(i)];
+}
+
+void about_draw(Framebuffer *fb)
+{
+    static const char *const keys[][2] = {
+        { "F1", "THIS PAGE" },
+        { "F9", "WHAT THE PLUGIN HEARS" },
+        { "ALT+ENTER", "FULL SCREEN" },
+        { "2X CLICK", "FULL SCREEN TOO" },
+        { "ESC", "BACK TO WINDOW, CLOSE" },
+        { "OTHERS", "GO TO WINAMP" }
+    };
+    int i;
+
+    fb_set_colors(fb, C64_BLACK, C64_BLACK);
+    draw_bar(fb, 12, fb_ramps[0]);
+    draw_bar(fb, 60, fb_ramps[0]);
+    draw_bar(fb, 188, fb_ramps[1]);
+    fb_clear(fb);
+    print_at(fb, 10, 3, C64_WHITE, "C64 DEMO FOR WINAMP 2");
+    print_at(fb, 13, 5, C64_GREY, "VERSION " PLUGIN_VERSION);
+    for (i = 0; i < 6; i++) {
+        print_at(fb, 5, 9 + i, C64_YELLOW, keys[i][0]);
+        print_at(fb, 17, 9 + i, C64_LIGHT_GREY, keys[i][1]);
+    }
+    print_at(fb, 9, 17, C64_WHITE, "MADE BY RADEK AND CLAUDE");
+    print_at(fb, 5, 19, C64_LIGHT_RED, "RADEK");
+    print_at(fb, 13, 19, C64_LIGHT_GREY, "IDEAS, EARS AND TESTING");
+    print_at(fb, 5, 20, C64_LIGHT_RED, "CLAUDE");
+    print_at(fb, 13, 20, C64_LIGHT_GREY, "CODE, PIXELS AND BUGS");
 }

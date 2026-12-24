@@ -6,6 +6,7 @@
 #include "shifter.h"
 #include "sprite.h"
 #include "transition.h"
+#include <stdio.h>
 #include <string.h>
 
 #define QUIET_AFTER 2.0f       /* seconds of silence */
@@ -44,6 +45,9 @@ static struct {
     double now;
     int held;
 } s;
+
+static char title_now[256];
+static int no_boot; /* an option, so it outlives demo_init */
 
 static Framebuffer shown;    /* the last finished picture */
 static Framebuffer frozen;   /* a copy of it to leave from */
@@ -88,32 +92,54 @@ void demo_init(void)
     s.since_title = BOOT_ONLY_AFTER; /* the first real title gets a boot screen too */
 }
 
-void demo_start(const char *title)
+/* Prepares all that the title decides. Returns the seed for more. */
+static unsigned prepare(Scene *show)
 {
-    Scene show = { SCENE_SHOW };
-    unsigned seed;
+    unsigned seed = hash(title_now);
     int layer, i;
 
-    if (!title[0])
-        title = DEFAULT_TEXT;
-    seed = hash(title);
-    director_start(rng_next(&seed), show.layers);
-    memcpy(s.first, show.layers, sizeof s.first);
-    scroller_set_text(title);
+    show->kind = SCENE_SHOW;
+    director_start(rng_next(&seed), show->layers);
+    memcpy(s.first, show->layers, sizeof s.first);
+    scroller_set_text(title_now);
     for (layer = 0; layer < LAYER_COUNT; layer++)
         for (i = 0; i < effect_count[layer]; i++)
             if (effects[layer][i])
                 effects[layer][i]->init(rng_next(&seed));
     s.tear = TEAR_SECONDS;
+    return seed;
+}
 
-    if (s.since_title >= BOOT_ONLY_AFTER) {
-        boot_start(title);
+void demo_start(const char *title)
+{
+    Scene show;
+    unsigned seed;
+
+    snprintf(title_now, sizeof title_now, "%s", title[0] ? title : DEFAULT_TEXT);
+    seed = prepare(&show);
+    if (s.since_title >= BOOT_ONLY_AFTER && !no_boot) {
+        boot_start(title_now);
         s.scene.kind = SCENE_BOOT;
         s.part = 1;
     } else {
         go_to(&show, TRANSITION_WIPE, seed, 1);
     }
     s.since_title = 0;
+}
+
+void demo_set_options(const unsigned allowed[LAYER_COUNT], int boot_screen)
+{
+    Scene show;
+    unsigned seed;
+
+    no_boot = !boot_screen;
+    if (!director_allow(allowed) || !title_now[0])
+        return;
+    seed = prepare(&show);
+    if (s.scene.kind == SCENE_SHOW)
+        go_to(&show, TRANSITION_WIPE, seed, 1);
+    else if (s.scene.kind == SCENE_QUIET)
+        memcpy(s.scene.layers, show.layers, sizeof show.layers); /* for later */
 }
 
 static void end_boot(void)

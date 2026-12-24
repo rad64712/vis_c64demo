@@ -26,6 +26,10 @@ typedef struct {
     int tear;          /* 1: the music got much louder, tear the picture */
 } Decision;
 
+/* Which effects may appear: for each layer one bit per effect, at least one background.
+** Stays until the next call; without one, all of them may. Returns 1 if this is new. */
+int director_allow(const unsigned effects[LAYER_COUNT]);
+
 /* 1 if these effects look good together. */
 int director_fits(const int layers[LAYER_COUNT]);
 

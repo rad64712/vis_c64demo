@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vis_c64demo VERSION 0.1.0 LANGUAGES C)
+project(vis_c64demo VERSION 0.1.0 LANGUAGES C RC)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR
@@ -19,8 +19,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # C5105: winbase.h in SDK 10.0.19041 triggers it in C11 mode.
-add_compile_options(/W4 /WX /wd5105)
-add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+add_compile_options($<$<COMPILE_LANGUAGE:C>:/W4> $<$<COMPILE_LANGUAGE:C>:/WX>
+                    $<$<COMPILE_LANGUAGE:C>:/wd5105>)
+add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS
+                        PLUGIN_VERSION="${PROJECT_VERSION}")
 include_directories(sdk src)
 
 # Everything that draws. Shared by the plugin and effect_test.
@@ -42,12 +44,19 @@ set(DEMO_SOURCES
 
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h
             src/audio.c src/audio.h src/beatclock.c src/beatclock.h src/overlay.c src/overlay.h
-            src/recorder.c src/recorder.h src/recording.h ${DEMO_SOURCES})
+            src/recorder.c src/recorder.h src/recording.h
+            src/settings.c src/settings.h src/dialog.c src/dialog.h
+            src/plugin.rc src/resource.h ${DEMO_SOURCES})
 target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
 
-add_executable(host host/host.c host/image.c host/image.h host/source.c host/source.h
+add_executable(host host/host.c host/sandbox.c host/sandbox.h host/image.c host/image.h host/source.c host/source.h
                src/fb.c src/fb.h src/vis_api.h)
 target_link_libraries(host PRIVATE user32 gdi32)
+
+add_executable(config_test host/config_test.c host/sandbox.c host/sandbox.h
+               host/image.c host/image.h host/source.c host/source.h
+               src/vis_api.h src/resource.h)
+target_link_libraries(config_test PRIVATE user32 gdi32)
 
 add_executable(fb_test host/fb_test.c host/image.c host/image.h src/fb.c src/fb.h)
 
