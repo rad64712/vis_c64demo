@@ -14,16 +14,39 @@ cmake --build $build --config Release --parallel
 if ($LASTEXITCODE) { throw 'The build failed' }
 
 $bin = "$build\bin\Release"
-& "$bin\fb_test.exe"
-if ($LASTEXITCODE) { throw 'The framebuffer test failed' }
-& "$bin\effect_test.exe"
-if ($LASTEXITCODE) { throw 'The effect test failed' }
-& "$bin\audio_test.exe" --scale mp3
-if ($LASTEXITCODE) { throw 'The beat detection test failed' }
-foreach ($signal in 'sine', 'quiet', 'silence') {
-    & "$bin\host.exe" --signal $signal --frames 40 --save 30 --out "$build\package-frames"
-    if ($LASTEXITCODE) { throw "The host check with '$signal' failed" }
+$logs = "$build\package-logs"
+New-Item -ItemType Directory -Force $logs | Out-Null
+
+# Runs programs side by side, each with its own log, and stops if one of them fails.
+function Invoke-Checks([string[]]$Commands) {
+    $running = foreach ($command in $Commands) {
+        $name, $arguments = $command -split ' ', 2
+        $log = "$logs\$($command -replace '[^\w]+', '_')"
+        $options = @{ FilePath = "$bin\$name.exe"; PassThru = $true; NoNewWindow = $true
+                      WorkingDirectory = $logs # some of them save pictures
+                      RedirectStandardOutput = "$log.txt"; RedirectStandardError = "$log.err.txt" }
+        if ($arguments) { $options.ArgumentList = $arguments }
+        $process = Start-Process @options
+        $null = $process.Handle # without this, the exit code gets lost
+        @{ Command = $command; Process = $process; Log = $log }
+    }
+    $failed = foreach ($check in $running) {
+        $check.Process.WaitForExit()
+        if ($check.Process.ExitCode) {
+            Get-Content "$($check.Log).txt", "$($check.Log).err.txt" | Select-String FAIL | Out-Host
+            $check.Command
+        } else {
+            Write-Host "passed: $($check.Command)"
+        }
+    }
+    if ($failed) { throw "Failed: $($failed -join '; '). See $logs" }
 }
+
+Invoke-Checks 'fb_test', 'effect_test', 'demo_test', 'audio_test --part 1 --scale mp3',
+    'audio_test --part 2'
+Invoke-Checks 'host --signal silence --frames 40',
+    'host --signal quiet --frames 40',
+    'host --signal kick --title Package --frames 300 --pause 200@4500'
 
 $stage = "$build\package"
 New-Item -ItemType Directory -Force $stage | Out-Null

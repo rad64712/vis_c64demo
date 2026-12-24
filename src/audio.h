@@ -10,6 +10,8 @@ typedef struct {
     float bass, mid, treble, energy; /* 0..1, relative to the recent maximum */
     int beat;                        /* 1 only in the frame that detects a beat */
     float onset, threshold;          /* what the beat detector compares */
+    float silence;                   /* seconds since there was any sound */
+    float rise;                      /* how much began to sound, at any frequency */
     const unsigned char (*waveform)[AUDIO_SAMPLES]; /* the block of the last update */
     int channels;
 
@@ -18,6 +20,7 @@ typedef struct {
     float ref;                       /* what the bass was shortly before */
     float onset_mean, onset_var, onset_peak, bass_mean;
     float since_beat, age;
+    float loudness[3];               /* slow logarithms of bass, all and treble */
     int armed;
 } Audio;
 

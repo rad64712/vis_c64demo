@@ -5,6 +5,7 @@
 #define BASS_HZ 160.0f
 #define MID_HZ 2500.0f
 #define TREBLE_HZ 12000.0f
+#define SILENCE 1.0f       /* average sample value, out of 128 */
 #define MIN_BEAT_GAP 0.25f /* seconds, so at most 240 BPM */
 #define WARM_UP 0.4f       /* seconds before the averages mean anything */
 
@@ -68,6 +69,31 @@ static float bass_strength(const unsigned char waveform[2][AUDIO_SAMPLES], int c
     return sqrtf(sum / blocks) / (float)(len * channels);
 }
 
+/* The rhythm of everything that plays, for the beat clock: how much louder the bass,
+** the whole sound and the treble became, on a logarithmic scale. */
+static float measure_rise(Audio *a, const unsigned char waveform[2][AUDIO_SAMPLES],
+                          int channels, float bass, float energy, float dt)
+{
+    float power[3], rise = 0, sum = 0;
+    int ch, i;
+
+    for (ch = 0; ch < channels; ch++)
+        for (i = 1; i < AUDIO_SAMPLES; i++) {
+            float d = (float)((signed char)waveform[ch][i] - (signed char)waveform[ch][i - 1]);
+            sum += d * d;
+        }
+    power[0] = bass * bass;
+    power[1] = energy * energy;
+    power[2] = sum / (AUDIO_SAMPLES * channels);
+    for (i = 0; i < 3; i++) {
+        float loudness = logf(1.0f + power[i]); /* 1: the noise of 8-bit samples */
+        if (loudness > a->loudness[i])
+            rise += loudness - a->loudness[i];
+        a->loudness[i] += (loudness - a->loudness[i]) * blend(dt, 0.05f);
+    }
+    return rise;
+}
+
 static void detect_beat(Audio *a, float bass, float dt)
 {
     /* The onset is how far the bass rose above its recent value. */
@@ -118,7 +144,7 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
 {
     float s[AUDIO_BINS], hz, sum = 0;
     int stereo = channels > 1, i, ch, low, mid, treble;
-    float bass;
+    float bass, energy;
 
     if (rate < 1000)
         rate = rate > 0 ? rate * 1000 : 44100; /* kHz, or not set */
@@ -152,7 +178,9 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
     a->bass = level(&a->peak[0], a->bass, bass, 0.5f, dt);
     a->mid = level(&a->peak[1], a->mid, band_mean(s, low, mid), 0.25f, dt);
     a->treble = level(&a->peak[2], a->treble, band_mean(s, mid, treble), 0.1f, dt);
-    a->energy = level(&a->peak[3], a->energy,
-                      sqrtf(sum / (AUDIO_SAMPLES * (1 + stereo))), 1.0f, dt);
+    energy = sqrtf(sum / (AUDIO_SAMPLES * (1 + stereo)));
+    a->energy = level(&a->peak[3], a->energy, energy, SILENCE, dt);
+    a->silence = energy < SILENCE ? a->silence + dt : 0;
+    a->rise = measure_rise(a, waveform, 1 + stereo, bass, energy, dt);
     detect_beat(a, bass, dt);
 }

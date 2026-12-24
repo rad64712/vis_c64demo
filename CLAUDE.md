@@ -40,23 +40,32 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - Measured in Winamp 2.95 with an MP3: the spectrum is the decoder's own MDCT data,
   amplified and cut off at 255. It jumps with the phase of the sound, so never detect
   beats from it. The waveform is exact, and the same for every file type.
+- While paused or stopped, Winamp does not call Render but leaves the window open. A
+  timer in the window then draws the demo without sound.
 - Bass resolution is poor. Use energy and beat detection, not precise pitch analysis.
 
 ## Architecture
 - `src/plugin.c`    Winamp glue: header, module, Init/Render/Quit/Config, window
 - `src/fb.c`        384x272 8-bit indexed framebuffer (320x200 screen plus border),
                     fixed 16-color C64 palette, integer-scaled through a 32-bit DIB
-- `src/demo.c`      combines the effects into layers; the title seeds everything
+- `src/demo.c`      boot screen, layers of effects, transitions, quiet screen; the title
+                    seeds everything
 - `src/sprite.c`    24x21 sprites, at most 8 per raster line; `src/font.c` 8x8 characters
 - `src/title.c`     track title from Winamp, with a timeout: never use plain SendMessage
 - `src/audio.c`     smoothed bass, mid, treble, energy, beat flag; no Windows calls
+- `src/beatclock.c` learns the tempo and gives steady beats; no Windows calls
 - `src/overlay.c`   debug view of the audio analysis, F9 toggles it
 - `src/recorder.c`  Debug builds: F8 records Winamp's raw data to `%TEMP%`
-- `src/director.c`  chooses effects and transitions
+- `src/director.c`  decides when to change which layer; draws nothing
+- `src/transition.c` mosaic and raster wipe; `src/shifter.c` bends and tears lines
+- `src/flashguard.c` keeps back finished pictures that would flash too often
+- `src/effects/screens.c`  boot screen and quiet screen
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `host/host.c`     32-bit test host EXE
 - `host/source.c`   test signals and WAV files, delivered the way Winamp does
-- `host/audio_test.c`  beat detection test; also clicks for WAV files, F8 replays
+- `host/audio_test.c`  beat detection and beat clock; also compares tracks with their beat
+                    grid, clicks for WAV files, F8 replays
+- `host/demo_test.c`  the whole demo with signals or a track: timing, order, flashes
 - `host/effect_test.c`  effects: C64 rules, same motion at any frame rate, titles, pictures
 - `host/fb_test.c`  framebuffer test: palette, clipping, border, raster line colors
 
@@ -96,4 +105,4 @@ Inspect saved frames before claiming that an effect works.
 7. Lookup tables: rotozoomer, tunnel, kaleidoscope, checkerboard floor. Also fire.
 8. Configuration dialog and first public release
 
-Current milestone: 5
+Current milestone: 6

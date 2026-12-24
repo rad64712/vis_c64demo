@@ -1,0 +1,144 @@
+#include "director.h"
+#include "effects/effect.h"
+#include "transition.h"
+#include <string.h>
+
+/* What the director can do, and how much it likes to. */
+static const struct { int layer, effect; float weight; } options[] = {
+    { LAYER_BACKGROUND, 0, 3 }, { LAYER_BACKGROUND, 1, 3 },
+    { LAYER_MAIN, 0, 3 }, { LAYER_MAIN, 1, 3 },
+    { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, 0, 6 },
+    { LAYER_SCOPE, -1, 3 }, { LAYER_SCOPE, 0, 1 },
+    { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
+};
+#define OPTIONS (int)(sizeof options / sizeof *options)
+
+static struct {
+    unsigned rng;
+    int age[OPTIONS];   /* changes since the option was last shown */
+    int last_layer;
+    int paused, now;    /* now: change at the next opportunity */
+    int phrase, beats;  /* beats until a change, and how many have passed */
+    float timer;        /* seconds until a change without a clear beat */
+    float since_change, since_tear;
+    float fast, slow;   /* loudness over a short and a long time */
+    int calm;           /* it was not loud lately, so a jump may come */
+} s;
+
+static void plan_next(void)
+{
+    s.phrase = rng_next(&s.rng) >> 16 & 1 ? 16 : 32;
+    s.timer = rng_range(&s.rng, 15, 20);
+    s.since_change = 0;
+    s.beats = 0;
+}
+
+void director_restart_phrase(void)
+{
+    s.since_change = 0;
+    s.beats = 0;
+    s.fast = s.slow = 1; /* the music's return is no jump */
+}
+
+void director_start(unsigned seed, int layers[LAYER_COUNT])
+{
+    int paused = s.paused;
+
+    memset(&s, 0, sizeof s);
+    s.rng = seed;
+    s.paused = paused;
+    s.last_layer = -1;
+    s.since_tear = 100;
+    layers[LAYER_BACKGROUND] = rng_next(&s.rng) >> 16 & 1;
+    layers[LAYER_MAIN] = rng_next(&s.rng) >> 16 & 1;
+    layers[LAYER_TEXT] = 0;
+    layers[LAYER_SCOPE] = layers[LAYER_SHIFTER] = -1;
+    plan_next();
+    director_restart_phrase();
+}
+
+void director_pause(void)
+{
+    s.paused = 1;
+}
+
+void director_go(void)
+{
+    s.paused = 0;
+    s.now = 1;
+}
+
+/* A random option for another layer than last time. What has not been seen for long
+** gets more likely, so nothing is left out. */
+static void choose(const int layers[LAYER_COUNT], Decision *out)
+{
+    float weight[OPTIONS], total = 0, at;
+    int i, pick = -1;
+
+    for (i = 0; i < OPTIONS; i++) {
+        int shown = layers[options[i].layer] == options[i].effect;
+        s.age[i] = shown ? 0 : s.age[i] + 1;
+        weight[i] = shown || options[i].layer == s.last_layer
+                  ? 0 : options[i].weight * s.age[i];
+        total += weight[i];
+    }
+    at = rng_range(&s.rng, 0, total);
+    for (i = 0; i < OPTIONS; i++) {
+        if (weight[i] <= 0)
+            continue;
+        pick = i;
+        if ((at -= weight[i]) < 0)
+            break;
+    }
+    if (pick < 0)
+        return;
+    out->change = 1;
+    out->layer = s.last_layer = options[pick].layer;
+    out->effect = options[pick].effect;
+    out->transition = rng_next(&s.rng) >> 16 & 1 ? TRANSITION_MOSAIC : TRANSITION_WIPE;
+    out->seed = rng_next(&s.rng);
+}
+
+/* 1 when the music suddenly gets much louder than it was. */
+static int jump(float dt, const Audio *a)
+{
+    s.fast += (a->energy - s.fast) * approach(dt, 0.35f);
+    s.slow += (a->energy - s.slow) * approach(dt, 4.0f);
+    if (s.fast < s.slow + 0.1f)
+        s.calm = 1;
+    if (!s.calm || s.fast < s.slow + 0.35f)
+        return 0;
+    s.calm = 0;
+    return 1;
+}
+
+void director_update(float dt, const Audio *audio, const BeatClock *clock,
+                     const int layers[LAYER_COUNT], Decision *out)
+{
+    int due;
+
+    memset(out, 0, sizeof *out);
+    s.since_change += dt;
+    s.since_tear += dt;
+    if (jump(dt, audio)) {
+        if (s.since_tear > 4) {
+            out->tear = 1;
+            out->seed = rng_next(&s.rng);
+            s.since_tear = 0;
+        }
+        s.beats = 0; /* a new part of the song starts here */
+        due = 1;
+    } else if (clock->locked) {
+        if (clock->beat && clock->count == 1)
+            s.beats = 0; /* it has just locked */
+        s.beats += clock->beat;
+        due = clock->beat && s.beats >= s.phrase && s.beats % 16 == 0;
+    } else {
+        due = s.since_change >= s.timer;
+    }
+    if (s.paused || !(s.now || (due && s.since_change >= MIN_CHANGE_GAP)))
+        return;
+    s.now = 0;
+    choose(layers, out);
+    plan_next();
+}

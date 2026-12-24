@@ -1,11 +1,16 @@
-/* Tests src/audio.c without Winamp, using a simulated clock at an uneven 47 fps.
+/* Tests src/audio.c and src/beatclock.c without Winamp, using a simulated clock at an
+** uneven 47 fps.
 **
-** audio_test [--scale mp3|linear|sqrt|log]
-**                                  the test suite; exit code 0 means passed
+** audio_test [--scale mp3|linear|sqrt|log] [--part 1|2]
+**                                  the test suite; exit code 0 means passed. Part 1
+**                                  is beat detection, part 2 the beat clock
 ** audio_test --wav F [--clicks G] [--scale mp3|linear|sqrt|log] [--list]
-**                                  beats in a track; G gets a click on each one
+**                                  beats in a track, compared with its beat grid; G
+**                                  gets a click on each beat: high while the beat
+**                                  clock is locked, low for a beat just detected
 ** audio_test --replay F [--list]   beats in a recording made with F8 in Winamp */
 #include "audio.h"
+#include "beatclock.h"
 #include "recording.h"
 #include "source.h"
 #include <math.h>
@@ -19,6 +24,11 @@ typedef struct {
     double t[MAX_BEATS], frame_before[MAX_BEATS];
     int count;
     float max_level;
+
+    double clock[MAX_BEATS];     /* what the beat clock made of them */
+    char locked[MAX_BEATS];
+    int clock_count;
+    double lock_time, first_lock; /* seconds locked; when it locked first, or -1 */
 } Beats;
 
 static Beats beats;
@@ -33,25 +43,50 @@ static double next_dt(unsigned *rng)
     return 0.0163 + (*rng >> 16) % 1000 * 0.00001;
 }
 
-static void run(const Source *src, double seconds, Beats *b)
+static void clear(Beats *b, BeatClock *c)
+{
+    beatclock_reset(c);
+    b->count = b->clock_count = 0;
+    b->lock_time = 0;
+    b->first_lock = -1;
+}
+
+/* One frame: feeds the beat clock and notes what it did. */
+static void add(Beats *b, BeatClock *c, const Audio *a, double t, double dt)
+{
+    beatclock_update(c, a, (float)dt);
+    if (a->beat && b->count < MAX_BEATS) {
+        b->frame_before[b->count] = t - dt;
+        b->t[b->count++] = t;
+    }
+    if (c->beat && b->clock_count < MAX_BEATS) {
+        b->locked[b->clock_count] = (char)c->locked;
+        b->clock[b->clock_count++] = t;
+    }
+    if (c->locked) {
+        b->lock_time += dt;
+        if (b->first_lock < 0)
+            b->first_lock = t;
+    }
+}
+
+static void run(const Source *src, double seconds, int with_spectrum, Beats *b)
 {
     static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
     unsigned rng = 1;
     double t = 0;
+    BeatClock clock;
     Audio a;
 
     audio_reset(&a);
-    b->count = 0;
+    clear(b, &clock);
     b->max_level = 0;
     while (t < seconds) {
         double dt = next_dt(&rng);
         t += dt;
-        source_fill(src, t, wave, 2, spectrum, 2);
+        source_fill(src, t, wave, 2, spectrum, with_spectrum ? 2 : 0);
         audio_update(&a, spectrum, wave, src->channels, src->rate, (float)dt);
-        if (a.beat && b->count < MAX_BEATS) {
-            b->frame_before[b->count] = t - dt;
-            b->t[b->count++] = t;
-        }
+        add(b, &clock, &a, t, dt);
         b->max_level = max(b->max_level, max(max(a.bass, a.mid), max(a.treble, a.energy)));
         if (!(a.bass >= 0 && a.bass <= 1 && a.mid >= 0 && a.mid <= 1
               && a.treble >= 0 && a.treble <= 1 && a.energy >= 0 && a.energy <= 1)) {
@@ -80,7 +115,7 @@ static void test_kick(int signal, double bpm, double gain, int scale, double tol
     src.gain = gain;
     src.scale = scale;
     source_render(&src, seconds + 0.1);
-    run(&src, seconds, &beats);
+    run(&src, seconds, 1, &beats);
     source_close(&src);
     memset(seen, 0, sizeof seen);
     for (i = 0; i < beats.count; i++) {
@@ -110,6 +145,68 @@ static void test_kick(int signal, double bpm, double gain, int scale, double tol
     failures += !ok;
 }
 
+/* Every kick needs exactly one beat of the clock within 40 ms, also those that the
+** signal leaves out, and there must be no other beats. Phantoms as loud as the kicks
+** may pull the clock off by up to 70 ms for a moment. */
+static void test_clock(const char *name, int signal, double bpm, double skipped,
+                       double extra, double change_at, double bpm_after)
+{
+    Source src;
+    double from, to = 60, start = 0, beat, worst = 0;
+    int i, k, wrong = 0, missed = 0, expected = 0, ok;
+    static char seen[1000];
+
+    source_init(&src, signal);
+    src.bpm = bpm;
+    src.skipped = skipped;
+    src.extra = extra;
+    src.change_at = change_at;
+    src.bpm_after = bpm_after;
+    source_render(&src, to + 0.1);
+    run(&src, to, 0, &beats); /* beats come from the waveform alone */
+    source_close(&src);
+
+    if (change_at > 0 && bpm_after <= 0) {
+        double last = 0;
+        for (i = 0; i < beats.clock_count; i++)
+            if (beats.locked[i])
+                last = beats.clock[i];
+        ok = last > change_at - 1 && last < change_at + 8;
+        printf("%s clock, %-27s: stops %.1f s after the last kick\n", ok ? "ok  " : "FAIL",
+               name, last - change_at);
+        failures += !ok;
+        return;
+    }
+    from = beats.first_lock;
+    if (change_at > 0) {
+        start = change_at;
+        from = change_at + 8;
+        bpm = bpm_after;
+    }
+    beat = 60 / bpm;
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < beats.clock_count; i++) {
+        double t = beats.clock[i] - start, d;
+        if (beats.clock[i] < from - 0.001)
+            continue;
+        k = (int)(t / beat + 0.5);
+        d = fabs(t - k * beat);
+        worst = max(worst, d);
+        if (d > (extra > 0 ? 0.070 : 0.040) || seen[k] || !beats.locked[i])
+            wrong++;
+        seen[k] = 1;
+    }
+    for (k = (int)ceil((from - start + 0.05) / beat); start + k * beat < to - 0.1; k++) {
+        expected++;
+        missed += !seen[k];
+    }
+    ok = beats.first_lock >= 0 && beats.first_lock <= 8 && !wrong && !missed && expected;
+    printf("%s clock, %-27s: locks at %.1f s; %3d beats, %d missed, %d wrong, "
+           "at most %.0f ms off (%d detected)\n", ok ? "ok  " : "FAIL", name,
+           beats.first_lock, expected, missed, wrong, worst * 1000, beats.count);
+    failures += !ok;
+}
+
 static void test_no_beats(int signal, int scale)
 {
     Source src;
@@ -118,23 +215,46 @@ static void test_no_beats(int signal, int scale)
     source_init(&src, signal);
     src.scale = scale;
     source_render(&src, 60.1);
-    run(&src, 60, &beats);
+    run(&src, 60, 1, &beats);
     source_close(&src);
     for (i = 0; i < beats.count; i++)
         count += beats.t[i] >= 2;
-    ok = count == 0 && (signal != SIG_SILENCE || beats.max_level == 0);
-    printf("%s %-7s %-6s: %d false beats, highest level %.2f\n", ok ? "ok  " : "FAIL",
-           SIGNAL_NAMES[signal], SCALE_NAMES[scale], count, beats.max_level);
+    ok = count == 0 && (signal != SIG_SILENCE || beats.max_level == 0)
+      && beats.lock_time == 0;
+    printf("%s %-7s %-6s: %d false beats, clock locked for %.1f s, highest level %.2f\n",
+           ok ? "ok  " : "FAIL", SIGNAL_NAMES[signal], SCALE_NAMES[scale], count,
+           beats.lock_time, beats.max_level);
     failures += !ok;
 }
 
-static int suite(int only_scale)
+static const double tempos[] = { 80, 100, 120, 140, 170 };
+
+static void clock_suite(void)
 {
-    static const double tempos[] = { 80, 100, 120, 140, 170 };
+    int i;
+
+    for (i = 0; i < 5; i++) {
+        char name[40];
+        snprintf(name, sizeof name, "%.0f BPM", tempos[i]);
+        test_clock(name, SIG_KICK, tempos[i], 0, 0, 0, 0);
+        snprintf(name, sizeof name, "%.0f BPM, kicks missing", tempos[i]);
+        test_clock(name, SIG_KICK, tempos[i], 0.2, 0, 0, 0);
+        snprintf(name, sizeof name, "%.0f BPM, missing + phantoms", tempos[i]);
+        test_clock(name, SIG_KICK, tempos[i], 0.2, 0.2, 0, 0);
+    }
+    test_clock("120 BPM, hi-hats and noise", SIG_MIX, 120, 0.2, 0.2, 0, 0);
+    test_clock("120 to 132 BPM", SIG_KICK, 120, 0, 0, 30.1, 132);
+    test_clock("100 to 140 BPM", SIG_KICK, 100, 0, 0, 30.1, 140);
+    test_clock("120 BPM, then silence", SIG_KICK, 120, 0, 0, 30.1, 0);
+}
+
+/* part 1: beat detection, part 2: beat clock, 0: both */
+static int suite(int only_scale, int part)
+{
     int scale, i;
 
     for (scale = 0; scale < SCALE_COUNT; scale++) {
-        if (only_scale >= 0 && scale != only_scale)
+        if (part == 2 || (only_scale >= 0 && scale != only_scale))
             continue;
         for (i = 0; i < 5; i++)
             test_kick(SIG_KICK, tempos[i], 1, scale, 0);
@@ -145,6 +265,8 @@ static int suite(int only_scale)
         test_no_beats(SIG_SINE, scale);
         test_no_beats(SIG_NOISE, scale);
     }
+    if (part != 1)
+        clock_suite();
     printf(failures ? "%d check(s) FAILED\n" : "audio_test OK\n", failures);
     return failures != 0;
 }
@@ -157,7 +279,135 @@ static int by_value(const void *a, const void *b)
     return d < 0 ? -1 : d > 0;
 }
 
-static void report(const Beats *b, double seconds, int list)
+/* The beat grid of a whole song, for comparison: one tempo for all of it, but a phase
+** that may drift slowly, as it does in some music. Unlike the beat clock, this uses
+** every sample and knows what comes later. */
+#define GRID_STEP 2.0    /* seconds between two entries */
+#define GRID_WINDOW 12.0 /* seconds around each entry that decide it */
+#define GRID_MAX 1000
+typedef struct {
+    double period;
+    double local_period[GRID_MAX], phase[GRID_MAX];
+    int n;
+} Grid;
+
+/* Strength of the sound's rhythm at a period, and where its beats fall. */
+static double rhythm(const float *onset, int n, double step, double period, double *phase)
+{
+    double a = 2 * 3.14159265358979 * step / period, x = 0, y = 0;
+    double c = 1, s = 0, dc = cos(a), ds = sin(a);
+    int i;
+
+    for (i = 0; i < n; i++) {
+        double next = c * dc - s * ds;
+        x += onset[i] * c;
+        y += onset[i] * s;
+        s = s * dc + c * ds;
+        c = next;
+    }
+    if (phase)
+        *phase = atan2(y, x) / (2 * 3.14159265358979) * period;
+    return sqrt(x * x + y * y);
+}
+
+static int find_grid(const Source *src, Grid *g)
+{
+    int hop = src->rate / 200, n = src->length / hop, i, k, band;
+    double step = (double)hop / src->rate; /* about 5 ms */
+    double low = 0, last = 0, before[3] = {0}, period, best = 0;
+    float *onset = calloc(n, sizeof *onset);
+
+    if (!onset)
+        return 0;
+    for (i = 0; i < n; i++) {
+        double e[3] = {0};
+        for (k = 0; k < hop; k++) {
+            const short *p = src->pcm + ((size_t)i * hop + k) * src->channels;
+            double v = (p[0] + p[src->channels - 1]) / 65536.0;
+            low += (v - low) * 0.02; /* about 140 Hz */
+            e[0] += low * low;
+            e[1] += v * v;
+            e[2] += (v - last) * (v - last);
+            last = v;
+        }
+        for (band = 0; band < 3; band++) {
+            double level = log(1e-5 + e[band] / hop);
+            if (i && level > before[band])
+                onset[i] += (float)(level - before[band]);
+            before[band] += (level - before[band]) * 0.3;
+        }
+    }
+    for (period = 0.333; period < 0.9; period += period * period / (n * step * 5)) {
+        double octaves = log(period / 0.52) / log(2.0);
+        double v = rhythm(onset, n, step, period, NULL) + 0.5 * rhythm(onset, n, step, period / 2, NULL);
+        v *= exp(-0.25 * octaves * octaves);
+        if (v > best) {
+            best = v;
+            g->period = period;
+        }
+    }
+    g->n = min(GRID_MAX, (int)(n * step / GRID_STEP) + 1);
+    for (i = 0; i < g->n; i++) {
+        double middle = i * GRID_STEP, most = 0, phase;
+        int from = max(0, (int)((middle - GRID_WINDOW / 2) / step));
+        int to = min(n, (int)((middle + GRID_WINDOW / 2) / step));
+        for (k = -10; k <= 10; k++) {
+            double p = g->period * (1 + k * 0.001);
+            double v = rhythm(onset + from, to - from, step, p, &phase);
+            if (v > most) {
+                most = v;
+                g->local_period[i] = p;
+                g->phase[i] = phase + from * step;
+            }
+        }
+    }
+    free(onset);
+    return 1;
+}
+
+/* Seconds from the nearest beat of the grid, negative if t is early. */
+static double off_grid(const Grid *g, double t)
+{
+    int i = min(g->n - 1, (int)(t / GRID_STEP + 0.5));
+    double d = (t - g->phase[i]) / g->local_period[i];
+    return (d - floor(d + 0.5)) * g->local_period[i];
+}
+
+/* Part of the locked beats that fall on the grid, or halfway between. */
+static void compare(const Beats *b, const Grid *g)
+{
+    int i, on = 0, half = 0, n = 0;
+
+    for (i = 0; i < b->clock_count; i++) {
+        double d = fabs(off_grid(g, b->clock[i]));
+        if (!b->locked[i])
+            continue;
+        n++;
+        on += d < 0.05;
+        half += fabs(d - g->period / 2) < 0.05;
+    }
+    printf("grid: %.2f BPM; of %d locked beats %d%% on it, %d%% halfway\n",
+           60 / g->period, n, n ? on * 100 / n : 0, n ? half * 100 / n : 0);
+}
+
+static void report_clock(const Beats *b, double seconds)
+{
+    int i, n = 0;
+    static double gaps[MAX_BEATS];
+
+    for (i = 1; i < b->clock_count; i++)
+        if (b->locked[i] && b->locked[i - 1])
+            gaps[n++] = b->clock[i] - b->clock[i - 1];
+    qsort(gaps, n, sizeof *gaps, by_value);
+    printf("clock: locked %.0f%% of the time, first at %.1f s", b->lock_time * 100 / seconds,
+           b->first_lock);
+    if (n)
+        printf(", middle gap %.3f s (%.0f BPM), shortest %.3f, longest %.3f", gaps[n / 2],
+               60 / gaps[n / 2], gaps[0], gaps[n - 1]);
+    printf("\n");
+}
+
+static void report(const Beats *b, const Grid *g, double seconds, int list)
 {
     static double gaps[MAX_BEATS];
     int i, near_median = 0, n = b->count - 1;
@@ -180,9 +430,14 @@ static void report(const Beats *b, double seconds, int list)
         printf(" %d", c);
     }
     printf("\n");
-    if (list)
+    report_clock(b, seconds);
+    if (list) {
         for (i = 0; i < b->count; i++)
             printf("beat %.3f\n", b->t[i]);
+        for (i = 0; i < b->clock_count; i++)
+            printf("clock %.3f %.0f %s\n", b->clock[i], g ? off_grid(g, b->clock[i]) * 1000 : 0,
+                   b->locked[i] ? "locked" : "");
+    }
 }
 
 static void put(unsigned char *p, unsigned v, int bytes)
@@ -193,7 +448,8 @@ static void put(unsigned char *p, unsigned v, int bytes)
     }
 }
 
-/* The track at 70% volume, with a short 1.5 kHz click at every detected beat. */
+/* The track at 70% volume, with a short click at every beat: 1.5 kHz while the
+** clock is locked, 700 Hz for a detected beat without it. */
 static int write_clicks(const Source *src, const Beats *b, const char *path)
 {
     unsigned bytes = (unsigned)src->length * src->channels * 2;
@@ -212,10 +468,11 @@ static int write_clicks(const Source *src, const Beats *b, const char *path)
         return 0;
     for (i = 0; i < src->length * src->channels; i++)
         out[i] = (short)(src->pcm[i] * 0.7);
-    for (k = 0; k < b->count; k++) {
-        int start = (int)(b->t[k] * src->rate), len = src->rate / 40;
+    for (k = 0; k < b->clock_count; k++) {
+        int start = (int)(b->clock[k] * src->rate), len = src->rate / 40;
+        double hz = b->locked[k] ? 1500 : 700;
         for (i = 0; i < len && start + i < src->length; i++) {
-            double c = 14000 * exp(-6.0 * i / len) * sin(2 * 3.14159265 * 1500 * i / src->rate);
+            double c = 14000 * exp(-6.0 * i / len) * sin(2 * 3.14159265 * hz * i / src->rate);
             for (ch = 0; ch < src->channels; ch++) {
                 double v = out[(start + i) * src->channels + ch] + c;
                 out[(start + i) * src->channels + ch] =
@@ -251,6 +508,7 @@ static int replay(const char *path, int list)
     FILE *f = fopen(path, "rb");
     double t = 0, sum[3] = {0};
     int frames = 0, same = 0, peak = 0, i;
+    BeatClock clock;
     Audio a;
 
     if (!f || fread(&head, sizeof head, 1, f) != 1 || memcmp(head.magic, RECORDING_MAGIC, 8)
@@ -261,12 +519,12 @@ static int replay(const char *path, int list)
         return 1;
     }
     audio_reset(&a);
+    clear(&beats, &clock);
     while (fread(&frame, sizeof frame, 1, f) == 1) {
         t += frame.dt;
         frames++;
         audio_update(&a, frame.spectrum, frame.waveform, frame.channels, frame.rate, frame.dt);
-        if (a.beat && beats.count < MAX_BEATS)
-            beats.t[beats.count++] = t;
+        add(&beats, &clock, &a, t, frame.dt);
         same += a.beat == frame.beat;
         for (i = 0; i < SRC_BLOCK; i++) {
             peak = max(peak, frame.spectrum[0][i]);
@@ -283,14 +541,15 @@ static int replay(const char *path, int list)
     printf("spectrum, left: highest %d, mean of bins 0-3 %.1f, 4-64 %.1f, 65-575 %.1f\n",
            peak, sum[0] / frames / 4, sum[1] / frames / 61, sum[2] / frames / 511);
     printf("same beat flag as in the plugin: %d of %d frames\n", same, frames);
-    report(&beats, t, list);
+    report(&beats, NULL, t, list);
     return 0;
 }
 
 int main(int argc, char **argv)
 {
     const char *wav = NULL, *clicks = NULL, *recording = NULL, *error;
-    int scale = -1, list = 0, i, ok = 1;
+    int scale = -1, part = 0, list = 0, i, ok = 1;
+    static Grid grid;
     Source src;
 
     for (i = 1; i < argc; i++) {
@@ -307,6 +566,8 @@ int main(int argc, char **argv)
             clicks = value;
         else if (!strcmp(argv[i], "--replay"))
             recording = value;
+        else if (!strcmp(argv[i], "--part"))
+            part = atoi(value);
         else if (!strcmp(argv[i], "--scale")) {
             for (scale = 0; scale < SCALE_COUNT && strcmp(value, SCALE_NAMES[scale]); scale++)
                 ;
@@ -317,14 +578,14 @@ int main(int argc, char **argv)
         i++;
     }
     if (i < argc || (wav && recording) || (clicks && !wav)) {
-        fprintf(stderr, "audio_test [--scale mp3|linear|sqrt|log] [--list]\n"
+        fprintf(stderr, "audio_test [--scale mp3|linear|sqrt|log] [--part 1|2] [--list]\n"
                         "           [--wav FILE [--clicks OUT] | --replay FILE]\n");
         return 2;
     }
     if (recording)
         return replay(recording, list);
     if (!wav)
-        return suite(scale);
+        return suite(scale, part);
     if (scale < 0)
         scale = SCALE_MP3;
 
@@ -336,10 +597,13 @@ int main(int argc, char **argv)
         source_close(&src);
         return 1;
     }
-    run(&src, (double)src.length / src.rate, &beats);
+    run(&src, (double)src.length / src.rate, 0, &beats);
     printf("%s (%s): ", wav, SCALE_NAMES[scale]);
-    report(&beats, (double)src.length / src.rate, list);
-    if (clicks)
+    ok = find_grid(&src, &grid);
+    report(&beats, ok ? &grid : NULL, (double)src.length / src.rate, list);
+    if (ok)
+        compare(&beats, &grid);
+    if (ok && clicks)
         ok = write_clicks(&src, &beats, clicks);
     source_close(&src);
     return !ok || failures;

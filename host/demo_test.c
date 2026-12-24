@@ -1,0 +1,426 @@
+/* Runs the whole demo without Winamp, faster than real time: audio analysis, beat
+** clock, director, transitions. Checks when and what it changes, and how much it flashes.
+**
+** demo_test                          with test signals
+** demo_test --wav FILE               with a track
+** Either with --out FOLDER to save pictures, --list to show each change. */
+#include "audio.h"
+#include "beatclock.h"
+#include "demo.h"
+#include "flashguard.h"
+#include "image.h"
+#include "source.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_CHANGES 200
+
+static const char *folder;
+static int failures, list;
+
+static void check(int ok, const char *who, const char *what)
+{
+    if (!ok) {
+        printf("FAIL %s: %s\n", who, what);
+        failures++;
+    }
+}
+
+/* ---- flashing, measured apart from the plugin's own guard ---- */
+
+/* A large change: a quarter of the picture gets brighter (or darker) by a tenth of the
+** full range within 60 ms. Two opposite ones make a flash, as in WCAG 2.3.1. Looks at
+** every fourth pixel and line. */
+#define SAMPLES (FB_W / 4 * (FB_H / 4))
+#define MAX_LARGE 5000
+typedef struct {
+    float before[4][SAMPLES]; /* the last few pictures */
+    double time[4];
+    int frames;
+    double when[MAX_LARGE];
+    int large, most;          /* most: large changes within one second */
+    double most_time;
+} Flashes;
+
+static void watch(Flashes *f, const Framebuffer *fb, double t)
+{
+    static float table[16];
+    float *now = f->before[f->frames % 4];
+    int i, k, changed[2] = {0};
+
+    if (table[1] == 0)
+        for (i = 0; i < 16; i++) {
+            double c[3];
+            for (k = 0; k < 3; k++) {
+                double v = (fb_palette[i] >> 8 * k & 255) / 255.0;
+                c[k] = v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+            }
+            table[i] = (float)(0.0722 * c[0] + 0.7152 * c[1] + 0.2126 * c[2]);
+        }
+    for (i = 0; i < SAMPLES; i++) {
+        int up = 0, down = 0;
+        float v = table[fb->px[i / (FB_W / 4) * 4 + 1][i % (FB_W / 4) * 4 + 1]];
+        for (k = 1; k < 4 && k <= f->frames; k++) {
+            int at = (f->frames - k) % 4;
+            if (t - f->time[at] > 0.065)
+                break;
+            up |= v - f->before[at][i] >= 0.1f;
+            down |= f->before[at][i] - v >= 0.1f;
+        }
+        changed[0] += up && !down;
+        changed[1] += down && !up;
+        now[i] = v;
+    }
+    f->time[f->frames++ % 4] = t;
+    for (k = 0; k < 2; k++) {
+        static double last[2];
+        if (f->frames == 1)
+            last[0] = last[1] = -1;
+        if (changed[k] < SAMPLES / 4 || t - last[k] < 0.065 || f->large == MAX_LARGE)
+            continue;
+        last[k] = f->when[f->large++] = t;
+        for (i = f->large - 1; i >= 0 && t - f->when[i] < 1; i--)
+            ;
+        if (f->large - 1 - i > f->most) {
+            f->most = f->large - 1 - i;
+            f->most_time = t;
+        }
+    }
+}
+
+/* ---- running the demo ---- */
+
+typedef struct {
+    int layer, effect;
+    double time;
+    int locked, beats; /* the clock at that moment */
+} Change;
+
+typedef struct {
+    Change change[MAX_CHANGES];
+    int changes;
+    int used[LAYER_COUNT][3];  /* effect + 1 */
+    float shown[LAYER_COUNT];  /* seconds with an effect in the layer */
+    double show_from, quiet_from, seconds, draw_ms, mixed_ms_average;
+    int held, frames, mixed, held_by[4];
+    Flashes flashes;
+} Result;
+
+static void save(const Framebuffer *fb, const char *name, double t)
+{
+    static DWORD rgb[FB_W * FB_H];
+    Image im = { FB_W, FB_H, rgb };
+    char path[MAX_PATH];
+
+    if (!folder)
+        return;
+    fb_to_rgb(fb, rgb);
+    snprintf(path, sizeof path, "%s\\%s_%06.2f.png", folder, name, t);
+    check(save_png(path, &im), name, "could not save the picture");
+}
+
+static double milliseconds(void)
+{
+    LARGE_INTEGER t, f;
+    QueryPerformanceCounter(&t);
+    QueryPerformanceFrequency(&f);
+    return (double)t.QuadPart * 1000 / (double)f.QuadPart;
+}
+
+/* Every picture must follow the C64's rules that can be seen in it. */
+static int border_is_clean(const Framebuffer *fb)
+{
+    int x, y;
+    for (y = 0; y < FB_H; y++)
+        for (x = 0; x < FB_W; x++) {
+            int screen = y >= SCREEN_Y && y < SCREEN_Y + SCREEN_H
+                      && x >= SCREEN_X && x < SCREEN_X + SCREEN_W;
+            if (fb->px[y][x] > 15 || (!screen && fb->px[y][x] != fb->border[y]))
+                return 0;
+        }
+    return 1;
+}
+
+static void run(const Source *src, const char *title, double seconds, double fps,
+                const char *name, Result *r)
+{
+    static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
+    static Framebuffer fb;
+    static Audio audio;
+    static BeatClock clock;
+    int layers[LAYER_COUNT], scene = -1, i, dirty = 0;
+    double t = 0, dt = 1 / fps, mixed_ms = 0, last_save = 0, start;
+
+    memset(r, 0, sizeof *r);
+    audio_reset(&audio);
+    beatclock_reset(&clock);
+    demo_init();
+    demo_start(title);
+    r->show_from = r->quiet_from = -1;
+    for (i = 0; i < LAYER_COUNT; i++)
+        layers[i] = demo_layer(i);
+    while (t < seconds) {
+        t += dt;
+        source_fill(src, t, wave, 2, spectrum, 2);
+        audio_update(&audio, spectrum, wave, src->channels, src->rate, (float)dt);
+        beatclock_update(&clock, &audio, (float)dt);
+        demo_update((float)dt, &audio, &clock);
+        i = demo_pictures_held();
+        start = milliseconds();
+        demo_draw(&fb);
+        start = milliseconds() - start;
+        r->draw_ms += start;
+        r->frames++;
+        if (demo_pictures_held() > i)
+            r->held_by[demo_scene() == SCENE_SHOW ? demo_layer(0) + 1 : 3]++;
+        if (demo_changing()) {
+            mixed_ms += start;
+            r->mixed++;
+        }
+        dirty += !border_is_clean(&fb);
+        watch(&r->flashes, &fb, t);
+
+        if (demo_scene() != scene) {
+            scene = demo_scene();
+            if (list)
+                printf("%7.2f s: %s\n", t, scene == SCENE_BOOT ? "boot screen"
+                       : scene == SCENE_SHOW ? "show" : "quiet screen");
+            if (scene == SCENE_SHOW && r->show_from < 0) {
+                r->show_from = t;
+                for (i = 0; i < LAYER_COUNT; i++)
+                    layers[i] = demo_layer(i);
+            }
+            if (scene == SCENE_QUIET)
+                r->quiet_from = t;
+        }
+        if (scene != SCENE_BOOT)
+            for (i = 0; i < LAYER_COUNT; i++) {
+                r->used[i][demo_layer(i) + 1] = 1;
+                if (demo_layer(i) >= 0)
+                    r->shown[i] += (float)dt;
+                if (demo_layer(i) == layers[i])
+                    continue;
+                layers[i] = demo_layer(i);
+                if (r->changes < MAX_CHANGES) {
+                    Change c = { 0 };
+                    c.layer = i;
+                    c.effect = layers[i];
+                    c.time = t;
+                    c.locked = clock.locked;
+                    c.beats = clock.count;
+                    r->change[r->changes++] = c;
+                }
+                if (list)
+                    printf("%7.2f s: layer %d shows %d, %s\n", t, i, layers[i],
+                           clock.locked ? "on the beat" : "no clear beat");
+            }
+        if (t - last_save > (demo_changing() ? 0.22 : 7)) {
+            save(&fb, name, t);
+            last_save = t;
+        }
+    }
+    r->seconds = t;
+    r->draw_ms /= r->frames;
+    r->mixed_ms_average = r->mixed ? mixed_ms / r->mixed : 0;
+    r->held = demo_pictures_held();
+    check(!dirty, name, "something is drawn over the border");
+}
+
+static double shortest_gap(const Result *r, double *longest)
+{
+    double shortest = 1e9;
+    int i;
+
+    *longest = 0;
+    for (i = 0; i < r->changes; i++) {
+        double gap = r->change[i].time - (i ? r->change[i - 1].time : r->show_from);
+        *longest = max(*longest, gap);
+        shortest = min(shortest, gap);
+    }
+    return shortest;
+}
+
+static void report(const Result *r, const char *name)
+{
+    double longest, shortest = shortest_gap(r, &longest);
+
+    printf("%-14s %3d changes, %.1f to %.1f s apart; title shown %.0f%% of the time; "
+           "at most %d large changes a second (at %.1f s), %d of %d pictures held; "
+           "%.2f ms per picture, %.2f in transitions\n", name, r->changes,
+           r->changes ? shortest : 0, longest,
+           r->shown[LAYER_TEXT] * 100 / (r->seconds - r->show_from),
+           r->flashes.most, r->flashes.most_time, r->held, r->frames, r->draw_ms,
+           r->mixed_ms_average);
+    if (r->held)
+        printf("   held: %d with raster bars, %d with plasma, %d without the show\n",
+               r->held_by[1], r->held_by[2], r->held_by[3]);
+    check(!r->changes || shortest > MIN_CHANGE_GAP - 0.1, name, "changes too quickly");
+    check(r->flashes.most <= 6, name, "more than three large flashes in a second");
+}
+
+static int same_order(const Result *a, const Result *b)
+{
+    int i, n = min(a->changes, b->changes);
+    for (i = 0; i < n; i++)
+        if (a->change[i].layer != b->change[i].layer
+            || a->change[i].effect != b->change[i].effect)
+            return 0;
+    return n > 0;
+}
+
+static void check_all_used(const Result *r, const char *name)
+{
+    check(r->used[0][1] && r->used[0][2] && r->used[1][1] && r->used[1][2] && r->used[2][1]
+          && r->used[LAYER_SCOPE][1] && r->used[LAYER_SHIFTER][1], name,
+          "some effects were never shown");
+}
+
+static int track(const char *path)
+{
+    static Result a;
+    Source src;
+    const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path, *error;
+    char title[64], *dot;
+
+    source_init(&src, SIG_WAV);
+    error = source_open_wav(&src, path);
+    if (error) {
+        fprintf(stderr, "FAIL: %s: %s\n", path, error);
+        source_close(&src);
+        return 1;
+    }
+    snprintf(title, sizeof title, "%.50s", name);
+    if ((dot = strchr(title, '.')) != NULL)
+        *dot = 0;
+    CharUpperA(title);
+    run(&src, title, (double)src.length / src.rate, 47, title, &a);
+    source_close(&src);
+    title[13] = 0;
+    report(&a, title);
+    if (a.seconds > 180)
+        check_all_used(&a, title);
+    return failures != 0;
+}
+
+/* The kick signal: changes come on every 16th or 32nd beat. */
+static void test_beat(void)
+{
+    static Result a, b, c;
+    Source src;
+    int i, wrong = 0;
+
+    source_init(&src, SIG_KICK);
+    source_render(&src, 120.1);
+    run(&src, "FIRST TITLE", 120, 50, "kick", &a);
+    run(&src, "FIRST TITLE", 120, 25, "kick25", &b);
+    run(&src, "ANOTHER TITLE", 120, 50, "kick2", &c);
+    source_close(&src);
+    report(&a, "kick");
+    report(&b, "kick, 25 fps");
+    report(&c, "kick, title 2");
+    check(a.show_from > 3 && a.show_from < 4, "kick", "the boot screen does not take 3 to 4 s");
+    for (i = 1; i < a.changes; i++) {
+        double beats = (a.change[i].time - a.change[i - 1].time) * 2;
+        if (fabs(beats - 16) > 0.2 && fabs(beats - 32) > 0.2) {
+            printf("change %d after %.2f beats\n", i, beats);
+            wrong++;
+        }
+        wrong += !a.change[i].locked;
+    }
+    check(a.changes >= 5, "kick", "too few changes");
+    check(!wrong, "kick", "changes are not on the 16th or 32nd beat");
+    check(same_order(&a, &b), "kick", "another order at another frame rate");
+    check(!same_order(&a, &c), "kick", "two titles have the same order");
+}
+
+static void test_no_beat(void)
+{
+    static Result a;
+    Source src;
+    int i, wrong = 0;
+
+    source_init(&src, SIG_NOISE);
+    run(&src, "NOISE", 100, 50, "noise", &a);
+    source_close(&src);
+    report(&a, "noise");
+    for (i = 0; i < a.changes; i++) {
+        double gap = a.change[i].time - (i ? a.change[i - 1].time : a.show_from);
+        wrong += gap < 14.9 || gap > 20.1;
+    }
+    check(a.changes >= 4 && !wrong, "noise", "changes are not 15 to 20 s apart");
+}
+
+/* A kick that stops, then comes back: the quiet screen comes and goes. */
+static void test_silence(void)
+{
+    static Result a;
+    Source src;
+
+    source_init(&src, SIG_KICK);
+    src.change_at = 20.1;
+    run(&src, "SILENCE", 30, 50, "silence", &a);
+    source_close(&src);
+    report(&a, "then silence");
+    check(a.quiet_from > 21.9 && a.quiet_from < 23.5, "silence",
+          "the quiet screen does not come after 2 s");
+}
+
+/* A black and white strobe must be stopped, a slow one not. */
+static void test_guard(void)
+{
+    static Framebuffer fb, last;
+    static Flashes seen;
+    static const double hz[] = { 1, 2.5, 5, 12, 25 };
+    int k, n, held;
+
+    for (k = 0; k < 5; k++) {
+        memset(&seen, 0, sizeof seen);
+        flashguard_reset();
+        held = 0;
+        for (n = 1; n <= 50 * 6; n++) {
+            double t = n * 0.02;
+            int color = fmod(t * hz[k], 1) < 0.5 ? C64_WHITE : C64_BLUE;
+            fb_set_colors(&fb, color, color);
+            fb_clear(&fb);
+            if (flashguard_allows(&fb, t))
+                last = fb;
+            else
+                held++;
+            watch(&seen, &last, t);
+        }
+        printf("flash guard, %4.1f flashes a second: %d of 300 pictures held, "
+               "at most %d changes a second\n", hz[k], held, seen.most);
+        check(seen.most <= 6, "flash guard", "lets too many flashes through");
+        check(hz[k] > 3 || !held, "flash guard", "stops harmless changes");
+    }
+}
+
+int main(int argc, char **argv)
+{
+    const char *wav = NULL;
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--list")) {
+            list = 1;
+        } else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
+            wav = argv[++i];
+        } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
+            folder = argv[++i];
+            CreateDirectoryA(folder, NULL);
+        } else {
+            fprintf(stderr, "demo_test [--wav FILE] [--out FOLDER] [--list]\n");
+            return 2;
+        }
+    }
+    if (wav)
+        return track(wav);
+    test_guard();
+    test_beat();
+    test_no_beat();
+    test_silence();
+    printf(failures ? "%d check(s) FAILED\n" : "demo_test OK\n", failures);
+    return failures != 0;
+}

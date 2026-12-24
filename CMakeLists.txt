@@ -25,14 +25,17 @@ include_directories(sdk src)
 
 # Everything that draws. Shared by the plugin and effect_test.
 set(DEMO_SOURCES
-    src/demo.c src/demo.h src/fb.c src/fb.h src/font.c src/font.h
-    src/sprite.c src/sprite.h src/title.c src/title.h src/winamp_ipc.h
-    src/effects/effect.h src/effects/scroller.h
+    src/audio.h src/beatclock.h
+    src/demo.c src/demo.h src/director.c src/director.h src/fb.c src/fb.h src/flashguard.c
+    src/flashguard.h src/font.c src/font.h src/shifter.c src/shifter.h
+    src/sprite.c src/sprite.h src/title.c src/title.h src/transition.c
+    src/transition.h src/winamp_ipc.h
+    src/effects/effect.h src/effects/scroller.h src/effects/screens.c src/effects/screens.h
     src/effects/chain.c src/effects/plasma.c src/effects/raster.c
     src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)
 
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h
-            src/audio.c src/audio.h src/overlay.c src/overlay.h
+            src/audio.c src/audio.h src/beatclock.c src/beatclock.h src/overlay.c src/overlay.h
             src/recorder.c src/recorder.h src/recording.h ${DEMO_SOURCES})
 target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
 
@@ -43,8 +46,12 @@ target_link_libraries(host PRIVATE user32 gdi32)
 add_executable(fb_test host/fb_test.c host/image.c host/image.h src/fb.c src/fb.h)
 
 add_executable(audio_test host/audio_test.c host/source.c host/source.h
-               src/audio.c src/audio.h src/recording.h)
+               src/audio.c src/audio.h src/beatclock.c src/beatclock.h src/recording.h)
 
 add_executable(effect_test host/effect_test.c host/image.c host/image.h
                src/audio.h ${DEMO_SOURCES})
 target_link_libraries(effect_test PRIVATE user32)
+
+add_executable(demo_test host/demo_test.c host/image.c host/image.h
+               host/source.c host/source.h src/audio.c src/beatclock.c ${DEMO_SOURCES})
+target_link_libraries(demo_test PRIVATE user32)

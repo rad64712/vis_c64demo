@@ -1,6 +1,7 @@
 /* Winamp glue: header, module, window, keys. */
 #include "vis_api.h"
 #include "audio.h"
+#include "beatclock.h"
 #include "demo.h"
 #include "fb.h"
 #include "overlay.h"
@@ -13,9 +14,10 @@
 #define DEFAULT_SCALE 2
 
 #define FRAME_MS 20 /* 50 fps */
+#define IDLE_MS 400 /* without a call from Winamp for so long, music has stopped */
 
 #ifdef _DEBUG
-#define DEBUG_KEYS 1 /* F4-F7 switch layers, F8 records */
+#define DEBUG_KEYS 1 /* F3 next change, F4-F7 switch layers, F8 records */
 #else
 #define DEBUG_KEYS 0
 #endif
@@ -40,12 +42,16 @@ static struct {
     DWORD *pixels;   /* top-down, FB_W * FB_H */
     Framebuffer fb;
     Audio audio;
+    BeatClock clock;
     Overlay overlay;
     BOOL show_overlay;
     char title[TITLE_SIZE];
     float next_title_check; /* seconds */
     LARGE_INTEGER last_frame; /* 0 before the first one */
     BOOL fine_timer; /* timeBeginPeriod(1) is active */
+    DWORD last_render; /* tick count */
+    BOOL idle;       /* Winamp does not call, the timer draws */
+    BOOL dragging;   /* the user moves or resizes the window */
     BOOL quitting;
 } g;
 
@@ -123,7 +129,7 @@ static void draw_picture(void)
 {
     demo_draw(&g.fb);
     if (g.show_overlay)
-        overlay_draw(&g.overlay, &g.audio, &g.fb);
+        overlay_draw(&g.overlay, &g.audio, &g.clock, &g.fb);
     fb_cover_border(&g.fb);
     GdiFlush(); /* GDI must be done with the DIB before we write to it */
     fb_to_rgb(&g.fb, g.pixels);
@@ -200,7 +206,7 @@ static void snap_size(HWND hwnd, WPARAM edge, RECT *r)
 
 static BOOL is_own_key(WPARAM key)
 {
-    return key == VK_F9 || (DEBUG_KEYS && key >= VK_F4 && key <= VK_F8);
+    return key == VK_F9 || (DEBUG_KEYS && key >= VK_F3 && key <= VK_F8);
 }
 
 static void own_key(WPARAM key)
@@ -209,9 +215,13 @@ static void own_key(WPARAM key)
         g.show_overlay = !g.show_overlay;
     else if (key == VK_F8)
         recorder_toggle();
+    else if (key == VK_F3)
+        demo_change_now();
     else
         demo_next(LAYER_BACKGROUND + (int)(key - VK_F4));
 }
+
+static void idle_frame(void);
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -228,6 +238,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_PRINTCLIENT:
         present((HDC)wp, hwnd);
+        return 0;
+    case WM_TIMER:
+        idle_frame();
+        return 0;
+    case WM_ENTERSIZEMOVE:
+        g.dragging = TRUE; /* Windows now runs its own loop, so Winamp cannot call */
+        return 0;
+    case WM_EXITSIZEMOVE:
+        g.dragging = FALSE;
+        g.last_render = GetTickCount();
         return 0;
     case WM_SIZING:
         snap_size(hwnd, wp, (RECT *)lp);
@@ -319,7 +339,8 @@ static BOOL create_window(void)
     if (!g.hwnd)
         return FALSE;
     ShowWindow(g.hwnd, SW_SHOWNORMAL);
-    return TRUE;
+    g.last_render = GetTickCount();
+    return SetTimer(g.hwnd, 1, FRAME_MS, NULL) != 0; /* ends with the window */
 }
 
 static int init(winampVisModule *mod)
@@ -332,7 +353,7 @@ static int init(winampVisModule *mod)
         quit(mod);
         return 1;
     }
-    demo_start("");
+    demo_init();
     draw_picture(); /* so that the new window does not start out black */
     if (!create_window()) {
         quit(mod);
@@ -386,34 +407,70 @@ static void check_title(float dt)
     g.next_title_check = 1;
     if (strcmp(title, g.title)) {
         strcpy(g.title, title);
+        beatclock_reset(&g.clock);
         demo_start(title);
     }
 }
 
-static int render(winampVisModule *mod)
+static void show_frame(float dt)
 {
     HDC dc;
-    float dt;
 
-    if (!g.hwnd)
-        return 1;
-
-    dt = frame_time();
-    audio_update(&g.audio, mod->spectrumData, mod->waveformData, mod->nCh, mod->sRate, dt);
-    check_title(dt);
-    demo_update(dt, &g.audio);
-    overlay_update(&g.overlay, &g.audio, dt);
-    recorder_add(mod, dt, g.audio.beat);
+    beatclock_update(&g.clock, &g.audio, dt);
+    demo_update(dt, &g.audio, &g.clock);
+    overlay_update(&g.overlay, &g.audio, &g.clock, dt);
     draw_picture();
     dc = GetDC(g.hwnd);
     if (dc) {
         present(dc, g.hwnd);
         ReleaseDC(g.hwnd, dc);
     }
+}
+
+/* Winamp stops calling Render while the music is paused or stopped, but leaves the
+** window open. Then the timer shows how the demo comes to rest. */
+static void idle_frame(void)
+{
+    static const unsigned char nothing[2][AUDIO_SAMPLES] = {{0}};
+    float dt;
+
+    if (g.dragging || GetTickCount() - g.last_render < IDLE_MS)
+        return;
+    if (g.idle && demo_scene() == SCENE_QUIET && !demo_changing()) {
+        LARGE_INTEGER now, freq;
+        QueryPerformanceCounter(&now);
+        QueryPerformanceFrequency(&freq);
+        if (now.QuadPart - g.last_frame.QuadPart < freq.QuadPart / 10)
+            return; /* a blinking cursor needs no 50 fps */
+    }
+    g.idle = TRUE;
+    dt = frame_time();
+    audio_update(&g.audio, nothing, nothing, 2, 44100, dt);
+    show_frame(dt);
+}
+
+static int render(winampVisModule *mod)
+{
+    float dt;
+
+    if (!g.hwnd)
+        return 1;
+
+    dt = frame_time();
+    if (g.idle) {
+        g.idle = FALSE;
+        g.next_title_check = 0;
+        beatclock_reset(&g.clock); /* the beat goes on at another place */
+    }
+    audio_update(&g.audio, mod->spectrumData, mod->waveformData, mod->nCh, mod->sRate, dt);
+    check_title(dt);
+    recorder_add(mod, dt, g.audio.beat);
+    show_frame(dt);
 #ifdef _DEBUG
     show_frame_rate();
 #endif
     plan_next_frame(mod);
+    g.last_render = GetTickCount();
     return 0;
 }
 

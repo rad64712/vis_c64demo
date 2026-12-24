@@ -21,6 +21,7 @@ static struct {
     int signal, channels, frames, cycles, close_at;
     int saves[MAX_SAVES], save_count;
     int press_key, press_at;
+    int pause_at, pause_ms;   /* stop calling Render for a while */
     char *title, *next_title; /* what the stand-in for Winamp answers */
     int mute;                 /* it does not answer at all */
 } opt;
@@ -155,7 +156,7 @@ static void check_image(const Image *im)
     for (x = 0; x < 16; x++)
         colors += seen[x];
     printf("  %dx%d at %dx, %d colors on the screen\n", im->w, im->h, scale, colors);
-    if (colors < 3)
+    if (colors < 2) /* the text screens have two */
         fail("the screen is almost empty");
 }
 
@@ -288,6 +289,46 @@ static BOOL CALLBACK find_plugin_window(HWND hwnd, LPARAM out)
     return FALSE;
 }
 
+/* Winamp 2.95 stops calling Render while paused or stopped, but still handles the
+** window's messages. The demo must go on, then rest after 2 seconds. Returns 0 if the
+** window was closed. */
+static int hold_music(HWND hwnd)
+{
+    DWORD start = GetTickCount(), passed;
+    unsigned at_start = picture_hash(hwnd), after_one = 0;
+    MSG msg;
+
+    printf("Winamp pauses for %d ms:\n", opt.pause_ms);
+    while ((passed = GetTickCount() - start) < (DWORD)opt.pause_ms) {
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT)
+                return 0;
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+        if (passed > 1000 && !after_one) {
+            after_one = picture_hash(hwnd);
+            if (after_one == at_start)
+                fail("the picture freezes when Winamp pauses");
+        }
+        InterlockedIncrement(&heartbeat);
+        Sleep(5);
+    }
+    if (opt.pause_ms > 4000) {
+        Image im;
+        if (capture(hwnd, &im)) {
+            /* Blue screen, light blue border: the quiet screen. */
+            if (palette_index(im.px[0]) != C64_LIGHT_BLUE
+                || palette_index(im.px[im.h / 2 * im.w + im.w / 2]) != C64_BLUE)
+                fail("no quiet screen during a long pause");
+            save_image(&im, "paused");
+            check_image(&im);
+            free(im.px);
+        }
+    }
+    return 1;
+}
+
 static unsigned __stdcall vis_thread(void *arg)
 {
     HWND hwnd = NULL;
@@ -358,6 +399,10 @@ static unsigned __stdcall vis_thread(void *arg)
         if (cycle == 0 && frame == opt.close_at) {
             PostMessageA(hwnd, WM_KEYDOWN, 'X', 0); /* must reach the parent */
             PostMessageA(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+        }
+        if (cycle == 0 && opt.pause_ms && frame == opt.pause_at && !hold_music(hwnd)) {
+            stopped = 1;
+            break;
         }
         frame++;
         InterlockedIncrement(&heartbeat);
@@ -454,11 +499,13 @@ static int usage(void)
         "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix] [--channels 1|2]\n"
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
-        "     [--press KEY@F] [--title TEXT[|TEXT]] [--mute 1]\n"
+        "     [--press KEY@F] [--pause F@MS] [--title TEXT[|TEXT]] [--mute 1]\n"
         "--wav plays a 16-bit PCM file, mono or stereo, in place of a test signal.\n"
         "Without --frames it runs until the window is closed or the WAV file ends.\n"
         "--press presses a key, given as its Windows key code, after a frame: 120@50\n"
         "is F9, the overlay switch.\n"
+        "--pause stops calling the plugin after frame F for MS milliseconds, as Winamp\n"
+        "does when the music is paused.\n"
         "--title is what Winamp says is playing; the part after | follows halfway.\n"
         "--mute makes Winamp not answer, as when it waits for the plugin to stop.\n"
         "--close-at presses Esc after frame F and expects the plugin to stop.\n");
@@ -516,6 +563,9 @@ static int parse_args(int argc, char **argv)
             opt.mute = atoi(value);
         } else if (!strcmp(name, "--press")) {
             if (sscanf(value, "%d@%d", &opt.press_key, &opt.press_at) != 2)
+                return 0;
+        } else if (!strcmp(name, "--pause")) {
+            if (sscanf(value, "%d@%d", &opt.pause_at, &opt.pause_ms) != 2)
                 return 0;
         } else if (!strcmp(name, "--close-at")) {
             opt.close_at = atoi(value);

@@ -21,6 +21,8 @@ extern const char *const SCALE_NAMES[SCALE_COUNT];
 typedef struct {
     int signal, scale, channels, rate;
     double bpm, gain;      /* for SIG_KICK and SIG_MIX */
+    double skipped, extra; /* part of the kicks left out; phantoms per beat */
+    double change_at, bpm_after; /* if set: the kicks get another tempo, or 0: stop */
     unsigned char *file;   /* WAV: the whole file */
     const short *pcm;      /* WAV: interleaved samples inside file */
     int length;            /* WAV: in sample frames */

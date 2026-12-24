@@ -1,8 +1,10 @@
 # C64 Demo for Winamp 2
 
 A visualization plugin for Winamp 2.x in the style of Commodore 64 demos, driven by
-the music: raster bars, plasma, sprites, a starfield and a sine scroller with the track
-title. Each title gets its own combination of effects and colors, and always the same.
+the music: raster bars, plasma, sprites, a starfield, line shifts and a sine scroller
+with the track title. Each track loads like a program on a C64, then the demo follows
+the beat and changes one part at a time. Each title gets its own order of effects and
+colors, and always the same.
 
 ## Install
 
@@ -11,8 +13,11 @@ title. Each title gets its own combination of effects and colors, and always the
 3. Start Winamp and open Preferences (Ctrl+P). Under Plug-ins > Visualization, choose
    "C64 Demo Visualization" and press Start.
 
-Esc closes the window, and F9 shows what the plugin hears: levels and detected beats.
+Esc closes the window, and F9 shows what the plugin hears: levels, beats and tempo.
 Other keys go to Winamp, so the player shortcuts still work.
+
+The plugin limits large flashes to three a second, but it is still full of moving
+colors. Please don't use it if you are sensitive to flashing light.
 
 The plugin is tested with Winamp 2.95 on Windows 10. It needs no extra runtime files.
 

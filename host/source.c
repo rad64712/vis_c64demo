@@ -113,10 +113,29 @@ static double noise(__int64 n, int ch)
     return x / 2147483647.5 - 1;
 }
 
+static double thump(double since)
+{
+    return since < 0 ? 0 : 0.94 * exp(-since * 12) * sin(2 * PI * 60 * since);
+}
+
+/* Which kicks are missing and where phantoms are follows from the beat's number. */
 static double kick(const Source *s, double t)
 {
-    double since = fmod(t, 60 / s->bpm);
-    return 0.94 * exp(-since * 12) * sin(2 * PI * 60 * since);
+    double bpm = s->bpm, beat, k, v = 0;
+
+    if (s->change_at > 0 && t >= s->change_at) {
+        if (s->bpm_after <= 0)
+            return 0;
+        t -= s->change_at;
+        bpm = s->bpm_after;
+    }
+    beat = 60 / bpm;
+    k = floor(t / beat);
+    if ((noise((__int64)k, 7) + 1) / 2 >= s->skipped)
+        v = thump(t - k * beat);
+    if (s->extra > 0 && (noise((__int64)k, 8) + 1) / 2 < s->extra)
+        v += thump(t - (k + 0.55 + 0.35 * noise((__int64)k, 9)) * beat);
+    return v;
 }
 
 /* One sample, -1..1. */

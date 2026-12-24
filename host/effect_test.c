@@ -1,9 +1,11 @@
 /* Tests the effects without Winamp or a window, with constant audio levels and a
 ** beat every 0.48 s. Usage: effect_test [folder for pictures]. Exit code 0: passed. */
 #include "demo.h"
+#include "effects/screens.h"
 #include "effects/scroller.h"
 #include "font.h"
 #include "image.h"
+#include "shifter.h"
 #include "sprite.h"
 #include "title.h"
 #include <stdio.h>
@@ -296,6 +298,106 @@ static void test_titles(void)
     check(strlen(out) == TITLE_SIZE - 1, "title", "a long title is not cut off properly");
 }
 
+/* The text screens: the longest title must fit, and the cursor must blink. */
+static void test_screens(void)
+{
+    static Framebuffer fb, last;
+    static const struct { const char *name, *title; } cases[] = {
+        { "boot", "FLUX - A \"QUOTED\" TITLE" },
+        { "bootlong", "A VERY LONG ARTIST NAME - AND A TITLE THAT GOES ON AND ON AND NEVER ENDS" }
+    };
+    char name[32];
+    float t;
+    int k, y, done, tall, blinks = 0;
+
+    for (k = 0; k < 2; k++) {
+        boot_start(cases[k].title);
+        for (t = 0, done = 0, tall = 0; !done && t < 10; t += 0.1f) {
+            boot_draw(&fb);
+            fb_cover_border(&fb);
+            snprintf(name, sizeof name, "%s_%02d", cases[k].name, (int)(t * 10 + 0.5f));
+            if ((int)(t * 10 + 0.5f) % 7 == 0)
+                save(&fb, name);
+            for (y = 0; y < SCREEN_H; y++)
+                if (fb.px[SCREEN_Y + y][SCREEN_X + 4] == C64_LIGHT_BLUE)
+                    tall = y;
+            done = boot_update(0.1f);
+        }
+        check(t > 3 && t < 4, "boot screen", "it does not take 3 to 4 seconds");
+        check(tall < 150, "boot screen", "too many lines");
+    }
+    quiet_draw(&last, 0);
+    for (t = 0; t < 4; t += 0.02f) {
+        quiet_draw(&fb, t);
+        blinks += differing_pixels(&fb, &last) > 0;
+        last = fb;
+    }
+    check(blinks >= 9 && blinks <= 11, "quiet screen", "wrong blinking");
+    fb_cover_border(&last);
+    save(&last, "quiet");
+}
+
+static void test_shifter(void)
+{
+    static Framebuffer fb, before;
+    int count[2][16] = {{0}}, y, x, i, reach = 0;
+
+    run_effect(&fx_plasma, 3, 50, 4, &before);
+    fx_scroller.init(5);
+    scroller_set_text("OPERATION LIBERTY BELL");
+    run_effect(&fx_scroller, 5, 50, 6, &fb);
+    fb_set_colors(&before, C64_BLUE, C64_BLACK);
+    fb_clear(&before);
+    fx_plasma.draw(&before);
+    fx_scroller.draw(&before);
+    fb_cover_border(&before);
+    fb = before;
+    shifter_wave(&fb, 1, 7);
+    save(&fb, "shifter_wave");
+
+    /* A tear only moves pixels: every line keeps its colors. */
+    fb = before;
+    shifter_tear(&fb, 0.1f, 5);
+    save(&fb, "shifter_tear");
+    check(differing_pixels(&fb, &before) > 5000, "tear", "it changes nothing");
+    for (y = 0; y < SCREEN_H; y++) {
+        memset(count, 0, sizeof count);
+        for (x = 0; x < SCREEN_W; x++) {
+            count[0][before.px[SCREEN_Y + y][SCREEN_X + x]]++;
+            count[1][fb.px[SCREEN_Y + y][SCREEN_X + x]]++;
+        }
+        check(!memcmp(count[0], count[1], sizeof count[0]), "tear", "a line has other colors");
+    }
+    for (y = 0; y < FB_H; y++)
+        for (x = 0; x < FB_W; x++)
+            if (x < SCREEN_X || x >= SCREEN_X + SCREEN_W)
+                reach += fb.px[y][x] != before.px[y][x];
+    check(!reach, "tear", "it reaches into the border");
+
+    /* A vertical line shows how far the wave moves things. */
+    fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+    fb_clear(&fb);
+    fb_rect(&fb, 100, 0, 1, SCREEN_H, C64_WHITE);
+    shifter_wave(&fb, 0, 100);
+    for (y = 0; y < SCREEN_H; y++)
+        for (i = 0; i < SCREEN_W; i++)
+            if (fb.px[SCREEN_Y + y][SCREEN_X + i] == C64_WHITE)
+                reach = max(reach, abs(i - 100));
+    check(reach == 7, "wave", "it must reach 7 pixels, the most the VIC-II can scroll");
+}
+
+static void run_demo(Audio *a, BeatClock *clock, const char *title, float seconds)
+{
+    int n;
+
+    demo_init();
+    demo_start(title);
+    for (n = 1; n <= (int)(50 * seconds); n++) {
+        clock->beat = beat_at(n, 50);
+        demo_update(0.02f, a, clock);
+    }
+}
+
 static void test_demo(void)
 {
     static const char *const titles[] = {
@@ -303,46 +405,60 @@ static void test_demo(void)
         "ANTARCTICA", "REFRACTION", "DUST AND SLIDE", ""
     };
     static Framebuffer fb, again;
+    static BeatClock clock;
     Audio a = make_audio(0.6f, 100);
     LARGE_INTEGER t0, t1, freq;
     char name[32];
-    int i, n, run, used[2][2] = {{0}};
+    int i, n, used[2][2] = {{0}};
     double ms;
 
     for (i = 0; i < 8; i++) {
-        for (run = 0; run < 2; run++) {
-            demo_start(titles[i]);
-            for (n = 1; n <= 50 * 5; n++) {
-                a.beat = beat_at(n, 50);
-                demo_update(0.02f, &a);
-            }
-            demo_draw(run ? &again : &fb);
-            fb_cover_border(run ? &again : &fb);
-        }
-        check(!differing_pixels(&fb, &again), "demo", "the same title looks different");
+        run_demo(&a, &clock, titles[i], 9);
+        check(demo_scene() == SCENE_SHOW, "demo", "still not started after 9 seconds");
         used[0][demo_layer(LAYER_BACKGROUND)]++;
         used[1][demo_layer(LAYER_MAIN)]++;
+        demo_draw(&fb);
+        run_demo(&a, &clock, titles[i], 9);
+        demo_draw(&again);
+        check(!differing_pixels(&fb, &again), "demo", "the same title looks different");
         snprintf(name, sizeof name, "demo_%d", i + 1);
         save(&fb, name);
     }
     check(used[0][0] && used[0][1] && used[1][0] && used[1][1], "demo",
           "titles never choose some of the effects");
 
+    /* A second title soon after the first gets no boot screen, a later one does. */
+    demo_start("NEXT");
+    check(demo_scene() == SCENE_SHOW, "demo", "a boot screen right after a track change");
+    for (n = 0; n < 50 * 11; n++)
+        demo_update(0.02f, &a, &clock);
+    demo_start("LATER");
+    check(demo_scene() == SCENE_BOOT, "demo", "no boot screen for a new track");
+    demo_change_now();
+    check(demo_scene() == SCENE_SHOW, "demo", "the boot screen cannot be skipped");
+
+    /* A layer chosen by hand stays until the director gets the word again. */
     demo_set_layer(LAYER_BACKGROUND, 1);
     demo_set_layer(LAYER_MAIN, 0);
     demo_set_layer(LAYER_TEXT, 0);
     demo_set_layer(LAYER_SCOPE, 0);
+    demo_set_layer(LAYER_SHIFTER, 0);
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&t0);
-    for (n = 0; n < 200; n++) {
-        demo_update(0.02f, &a);
+    for (n = 0; n < 50 * 40; n++) {
+        demo_update(0.02f, &a, &clock);
         demo_draw(&fb);
-        fb_cover_border(&fb);
     }
     QueryPerformanceCounter(&t1);
-    ms = (double)(t1.QuadPart - t0.QuadPart) * 1000 / freq.QuadPart / 200;
+    ms = (double)(t1.QuadPart - t0.QuadPart) * 1000 / freq.QuadPart / n;
     printf("all layers together: %.2f ms per frame\n", ms);
     check(ms < 8, "demo", "too slow for 50 fps");
+    check(demo_layer(0) == 1 && demo_layer(1) == 0 && demo_layer(2) == 0
+          && demo_layer(3) == 0 && demo_layer(4) == 0 && !demo_changing(),
+          "demo", "the director changed a layer chosen by hand");
+    demo_change_now();
+    demo_update(0.02f, &a, &clock);
+    check(demo_changing(), "demo", "no change on request");
 }
 
 static void save_font(void)
@@ -380,6 +496,8 @@ int main(int argc, char **argv)
     test_scope();
     test_scroller();
     test_titles();
+    test_screens();
+    test_shifter();
     test_demo();
     save_font();
     printf(failures ? "%d check(s) FAILED\n" : "effect_test OK\n", failures);

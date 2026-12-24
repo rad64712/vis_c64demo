@@ -1,22 +1,60 @@
 #include "demo.h"
+#include "effects/screens.h"
 #include "effects/scroller.h"
+#include "flashguard.h"
+#include "shifter.h"
 #include "sprite.h"
+#include "transition.h"
+#include <string.h>
+
+#define QUIET_AFTER 2.0f       /* seconds of silence */
+#define BOOT_ONLY_AFTER 10.0f  /* seconds since the last title */
 
 static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 
+/* The shifter is no effect of its own: it bends what the others have drawn. */
 static const Effect *const effects[LAYER_COUNT][2] = {
     { &fx_raster, &fx_plasma },
     { &fx_chain, &fx_starfield },
     { &fx_scroller, 0 },
-    { &fx_scope, 0 }
+    { &fx_scope, 0 },
+    { 0, 0 }
 };
 
-static int current[LAYER_COUNT] = { 0, 0, 0, -1 };
-static int chosen_by_hand;
+typedef struct {
+    int kind;                /* SCENE_... or FROZEN */
+    int layers[LAYER_COUNT]; /* for SCENE_SHOW */
+} Scene;
+
+enum { FROZEN = SCENE_QUIET + 1 }; /* the picture that was shown last */
+
+static struct {
+    Scene scene, before;     /* before: what a transition leaves */
+    int first[LAYER_COUNT];  /* the layers the song starts with */
+    float part;              /* of the transition, 0..1; 1: there is none */
+    int transition;
+    unsigned transition_seed;
+    float since_title, quiet_time;
+    float bass, wave;        /* for the shifter */
+    float tear;              /* seconds since the picture was torn */
+    unsigned tear_seed;
+    double now;
+    int held;
+} s;
+
+static Framebuffer shown;    /* the last finished picture */
+static Framebuffer frozen;   /* a copy of it to leave from */
 
 static int effect_count(int layer)
 {
     return effects[layer][1] ? 2 : 1;
+}
+
+static const Effect *effect_of(const Scene *scene, int layer)
+{
+    if (scene->kind != SCENE_SHOW || scene->layers[layer] < 0)
+        return NULL;
+    return effects[layer][scene->layers[layer]];
 }
 
 static unsigned hash(const char *text) /* FNV-1a */
@@ -27,65 +65,226 @@ static unsigned hash(const char *text) /* FNV-1a */
     return h;
 }
 
+/* Leaves the current scene for another one. A picture that cannot go on moving, or that
+** is itself a transition, is left as it was shown last. */
+static void go_to(const Scene *next, int transition, unsigned seed, int freeze)
+{
+    s.before = s.scene;
+    if (freeze || s.part < 1) {
+        frozen = shown;
+        s.before.kind = FROZEN;
+    }
+    s.scene = *next;
+    s.part = 0;
+    s.transition = transition;
+    s.transition_seed = seed;
+}
+
+void demo_init(void)
+{
+    memset(&s, 0, sizeof s);
+    memset(&shown, 0, sizeof shown);
+    flashguard_reset();
+    s.since_title = BOOT_ONLY_AFTER;
+    demo_start("");
+    s.since_title = BOOT_ONLY_AFTER; /* the first real title gets a boot screen too */
+}
+
 void demo_start(const char *title)
 {
+    Scene show = { SCENE_SHOW };
     unsigned seed;
     int layer, i;
 
     if (!title[0])
         title = DEFAULT_TEXT;
     seed = hash(title);
-    if (!chosen_by_hand) {
-        unsigned r = seed;
-        current[LAYER_BACKGROUND] = rng_next(&r) >> 16 & 1;
-        current[LAYER_MAIN] = rng_next(&r) >> 16 & 1;
-        current[LAYER_TEXT] = 0;
-        current[LAYER_SCOPE] = -1;
-    }
+    director_start(rng_next(&seed), show.layers);
+    memcpy(s.first, show.layers, sizeof s.first);
     scroller_set_text(title);
     for (layer = 0; layer < LAYER_COUNT; layer++)
         for (i = 0; i < effect_count(layer); i++)
-            effects[layer][i]->init(rng_next(&seed));
+            if (effects[layer][i])
+                effects[layer][i]->init(rng_next(&seed));
+    s.tear = TEAR_SECONDS;
+
+    if (s.since_title >= BOOT_ONLY_AFTER) {
+        boot_start(title);
+        s.scene.kind = SCENE_BOOT;
+        s.part = 1;
+    } else {
+        go_to(&show, TRANSITION_WIPE, seed, 1);
+    }
+    s.since_title = 0;
 }
 
-void demo_update(float dt, const Audio *audio)
+static void end_boot(void)
 {
+    Scene show = { SCENE_SHOW };
+    memcpy(show.layers, s.first, sizeof show.layers);
+    go_to(&show, TRANSITION_WIPE, hash("RUN"), 0);
+    director_restart_phrase();
+}
+
+static void change(const Decision *d)
+{
+    Scene next = s.scene;
+
+    next.layers[d->layer] = d->effect;
+    if (d->effect >= 0 && effects[d->layer][d->effect])
+        effects[d->layer][d->effect]->init(d->seed);
+    go_to(&next, d->transition, d->seed, 0);
+}
+
+static void direct(float dt, const Audio *audio, const BeatClock *clock)
+{
+    Decision d;
+
+    director_update(dt, audio, clock, s.scene.layers, &d);
+    if (d.tear) {
+        s.tear = 0;
+        s.tear_seed = d.seed;
+    }
+    if (d.change)
+        change(&d);
+}
+
+/* Starts and ends the quiet screen. */
+static void follow_silence(const Audio *audio)
+{
+    Scene quiet = { SCENE_QUIET };
+
+    if (s.scene.kind == SCENE_SHOW && audio->silence >= QUIET_AFTER) {
+        memcpy(quiet.layers, s.scene.layers, sizeof quiet.layers); /* to come back to */
+        go_to(&quiet, TRANSITION_WIPE, 1, 0);
+        s.quiet_time = 0;
+    } else if (s.scene.kind == SCENE_QUIET && audio->silence == 0) {
+        Scene show = s.scene;
+        show.kind = SCENE_SHOW;
+        go_to(&show, TRANSITION_WIPE, 2, 0);
+        director_restart_phrase();
+    }
+}
+
+void demo_update(float dt, const Audio *audio, const BeatClock *clock)
+{
+    Audio heard = *audio;
     int layer;
-    for (layer = 0; layer < LAYER_COUNT; layer++)
-        if (current[layer] >= 0)
-            effects[layer][current[layer]]->update(dt, audio);
+
+    heard.beat = clock->beat; /* the effects follow the clock */
+    s.now += dt;
+    s.since_title += dt;
+    s.quiet_time += dt;
+    s.tear += dt;
+    s.part = min(1, s.part + dt / TRANSITION_SECONDS);
+    s.bass += (audio->bass - s.bass) * approach(dt, 0.12f);
+    s.wave = turn(s.wave, 3.5f * dt);
+
+    if (s.scene.kind == SCENE_BOOT) {
+        if (boot_update(dt))
+            end_boot();
+    } else {
+        follow_silence(audio);
+        if (s.scene.kind == SCENE_SHOW)
+            direct(dt, audio, clock);
+    }
+    for (layer = 0; layer < LAYER_COUNT; layer++) {
+        const Effect *e = effect_of(&s.scene, layer);
+        const Effect *old = s.part < 1 ? effect_of(&s.before, layer) : NULL;
+        if (e)
+            e->update(dt, &heard);
+        if (old && old != e)
+            old->update(dt, &heard);
+    }
+}
+
+static void draw_scene(Framebuffer *fb, const Scene *scene)
+{
+    static const int order[] = { LAYER_BACKGROUND, LAYER_MAIN, LAYER_SCOPE, LAYER_TEXT };
+    int i;
+
+    if (scene->kind == FROZEN) {
+        *fb = frozen;
+    } else if (scene->kind == SCENE_BOOT) {
+        boot_draw(fb);
+    } else if (scene->kind == SCENE_QUIET) {
+        quiet_draw(fb, s.quiet_time);
+    } else {
+        fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
+        fb_clear(fb);
+        sprite_new_frame();
+        for (i = 0; i < 4; i++) {
+            const Effect *e = effect_of(scene, order[i]);
+            if (e)
+                e->draw(fb);
+        }
+        if (scene->layers[LAYER_SHIFTER] >= 0)
+            shifter_wave(fb, s.wave, 1.5f + 7 * s.bass);
+    }
 }
 
 void demo_draw(Framebuffer *fb)
 {
-    static const int order[LAYER_COUNT] = {
-        LAYER_BACKGROUND, LAYER_MAIN, LAYER_SCOPE, LAYER_TEXT
-    };
-    int i;
+    static Framebuffer from, to;
 
-    fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
-    fb_clear(fb);
-    sprite_new_frame();
-    for (i = 0; i < LAYER_COUNT; i++)
-        if (current[order[i]] >= 0)
-            effects[order[i]][current[order[i]]]->draw(fb);
+    if (s.part < 1) {
+        draw_scene(&from, &s.before);
+        draw_scene(&to, &s.scene);
+        transition_mix(fb, &from, &to, s.transition, s.part, s.transition_seed);
+    } else {
+        draw_scene(fb, &s.scene);
+    }
+    if (s.scene.kind == SCENE_SHOW)
+        shifter_tear(fb, s.tear, s.tear_seed);
+    fb_cover_border(fb);
+
+    if (flashguard_allows(fb, s.now)) {
+        shown = *fb;
+    } else {
+        *fb = shown;
+        s.held++;
+    }
+}
+
+int demo_scene(void)
+{
+    return s.scene.kind;
+}
+
+int demo_changing(void)
+{
+    return s.part < 1;
+}
+
+int demo_pictures_held(void)
+{
+    return s.held;
 }
 
 int demo_layer(int layer)
 {
-    return current[layer];
+    return s.scene.layers[layer];
 }
 
 void demo_set_layer(int layer, int effect)
 {
-    if (layer < 0 || layer >= LAYER_COUNT || effect < -1 || effect >= effect_count(layer))
+    if (s.scene.kind != SCENE_SHOW || layer < 0 || layer >= LAYER_COUNT || effect < -1
+        || effect >= effect_count(layer))
         return;
-    current[layer] = effect;
-    chosen_by_hand = 1;
+    s.scene.layers[layer] = effect;
+    director_pause();
 }
 
 void demo_next(int layer)
 {
-    int next = current[layer] + 1;
+    int next = demo_layer(layer) + 1;
     demo_set_layer(layer, next < effect_count(layer) ? next : -1);
+}
+
+void demo_change_now(void)
+{
+    if (s.scene.kind == SCENE_BOOT)
+        end_boot();
+    else
+        director_go();
 }
