@@ -65,11 +65,11 @@ static void draw(Framebuffer *fb)
     for (layer = 0; layer < 4; layer++) /* near dots first */
         for (i = 0; i < DOTS; i++) {
             int at = (int)((v[i].z + 1) * 2);
-            float scale = 178 / (3.2f + v[i].z);
+            float scale = 178 * space_size / (3.2f + v[i].z);
             if ((at < 0 ? 0 : at > 3 ? 3 : at) != layer)
                 continue;
             bitmap_dot(fb, (int)floorf(SCREEN_W / 2 + v[i].x * scale),
-                       (int)floorf(88 + v[i].y * scale), layer < 1 ? 3 : layer < 3 ? 2 : 1,
+                       (int)floorf(space_middle - 2 + v[i].y * scale), layer < 1 ? 3 : layer < 3 ? 2 : 1,
                        fb_ramps[s.ramp][shade[layer]]);
         }
 }

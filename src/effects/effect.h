@@ -14,9 +14,9 @@ typedef struct {
     void (*draw)(Framebuffer *fb);
 } Effect;
 
-/* Backgrounds: raster bars and the landscape's sky also set the border colors, plasma
-** fills the screen. */
-extern const Effect fx_raster, fx_plasma, fx_landscape;
+/* Backgrounds. Raster bars and skies reach through the border. */
+extern const Effect fx_raster, fx_plasma, fx_landscape, fx_rotozoom, fx_tunnel, fx_kaleido,
+                    fx_floor, fx_fire;
 /* Main */
 extern const Effect fx_chain, fx_starfield, fx_vector, fx_sphere, fx_twister, fx_scope;
 /* Text */

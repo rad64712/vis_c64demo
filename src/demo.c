@@ -1,6 +1,7 @@
 #include "demo.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
+#include "effects/space.h"
 #include "flashguard.h"
 #include "shifter.h"
 #include "sprite.h"
@@ -14,7 +15,8 @@ static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 
 /* The shifter is no effect of its own: it bends what the others have drawn. */
 static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
-    { &fx_raster, &fx_plasma, &fx_landscape },
+    { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
+      &fx_fire },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister },
     { &fx_scroller, &fx_dycp },
     { &fx_scope },
@@ -209,8 +211,18 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
         fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
         fb_clear(fb);
         sprite_new_frame();
+        /* The floor and the fire leave only the upper half free. */
+        if (scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR
+            || scene->layers[LAYER_BACKGROUND] == BACKGROUND_FIRE)
+            space_set_view(62, 0.72f);
+        else
+            space_set_view(90, 1);
         for (i = 0; i < 4; i++) {
             const Effect *e = effect_of(scene, order[i]);
+            /* The wall of the rotozoomer is the title already. */
+            if (order[i] == LAYER_TEXT
+                && scene->layers[LAYER_BACKGROUND] == BACKGROUND_ROTOZOOM)
+                continue;
             if (e)
                 e->draw(fb);
         }

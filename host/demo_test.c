@@ -1,7 +1,7 @@
 /* Runs the whole demo without Winamp, faster than real time: audio analysis, beat
 ** clock, director, transitions. Checks when and what it changes, and how much it flashes.
 **
-** demo_test                          with test signals
+** demo_test [--part 1|2|3|4]         with test signals; the parts can run side by side
 ** demo_test --wav FILE               with a track
 ** Either with --out FOLDER to save pictures, --list to show each change. */
 #include "audio.h"
@@ -278,7 +278,7 @@ static int same_order(const Result *a, const Result *b)
 static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
-        { "raster", "plasma", "landscape" },
+        { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire" },
         { "chain", "starfield", "vector", "sphere", "twister" },
         { "sine", "dycp" }, { "scope" }, { "shifter" }
     };
@@ -329,10 +329,13 @@ static void test_director(void)
             int percent = (int)(shown[i][k] / (100 * 50 * 1.8));
             printf(k ? " %d" : "none %d,", percent);
             check(k == 0 || percent >= 5, "director", "an effect is hardly ever shown");
+            check(i != LAYER_BACKGROUND || percent <= 25, "director",
+                  "one background is shown too often");
         }
         printf("]");
     }
     printf("\n");
+    fflush(stdout);
     check(!bad, "director", "it combines effects that do not fit");
     check(!wrong, "director", "a change that changes nothing");
     check(changes > 1000, "director", "too few changes");
@@ -412,7 +415,58 @@ static void test_no_beat(void)
     check(a.changes >= 4 && !wrong, "noise", "changes are not 15 to 20 s apart");
 }
 
-/* A kick that stops, then comes back: the quiet screen comes and goes. */
+/* Each background alone, with the signals that make it move and flash the most. */
+static void test_backgrounds(int first, int last)
+{
+    static const struct { const char *name; int signal; double bpm; } cases[] = {
+        { "kick, 170 BPM", SIG_KICK, 170 }, { "loud noise", SIG_NOISE, 120 },
+        { "kick, hats, noise", SIG_MIX, 140 }
+    };
+    static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
+    static Framebuffer fb;
+    static Flashes seen;
+    static BeatClock clock;
+    static Audio audio;
+    int background, k, n, seed;
+
+    for (k = first; k <= last; k++) {
+        Source src;
+        source_init(&src, cases[k].signal);
+        src.bpm = cases[k].bpm;
+        printf("flashes with %-17s large changes a second / pictures held of 1000:",
+               cases[k].name);
+        for (background = 0; background < BACKGROUNDS; background++) {
+            int held = 0, most = 0;
+            for (seed = 0; seed < 2; seed++) {
+                memset(&seen, 0, sizeof seen);
+                audio_reset(&audio);
+                beatclock_reset(&clock);
+                demo_init();
+                demo_start(seed ? "FLASHING" : "OPERATION LIBERTY BELL");
+                demo_change_now();
+                demo_set_layer(LAYER_BACKGROUND, background);
+                demo_set_layer(LAYER_MAIN, -1);
+                demo_set_layer(LAYER_TEXT, -1);
+                for (n = 1; n <= 500; n++) {
+                    source_fill(&src, n * 0.02, wave, 2, spectrum, 2);
+                    audio_update(&audio, spectrum, wave, 2, src.rate, 0.02f);
+                    beatclock_update(&clock, &audio, 0.02f);
+                    demo_update(0.02f, &audio, &clock);
+                    demo_draw(&fb);
+                    watch(&seen, &fb, n * 0.02);
+                }
+                held += demo_pictures_held();
+                most = max(most, seen.most);
+            }
+            printf(" %d/%d", most, held);
+            check(most <= 6, "background", "more than three large flashes in a second");
+            check(held <= 10, "background", "the flash guard makes it stutter");
+        }
+        printf("\n");
+        source_close(&src);
+    }
+}
+
 /* The worst case for flicker: both traces of the oscilloscope full of loud noise. */
 static void test_noisy_scope(void)
 {
@@ -425,14 +479,19 @@ static void test_noisy_scope(void)
     int background, n;
 
     source_init(&src, SIG_NOISE);
-    for (background = 0; background < 2; background++) {
+    for (background = 0; background < BACKGROUNDS; background++) {
+        int layers[LAYER_COUNT] = { background, -1, 0, 0, -1 };
+        if (background < 2)
+            layers[LAYER_MAIN] = MAIN_STARFIELD;
+        if (!director_fits(layers))
+            continue;
         memset(&seen, 0, sizeof seen);
         audio_reset(&audio);
         beatclock_reset(&clock);
         demo_init();
         demo_change_now();
         demo_set_layer(LAYER_BACKGROUND, background);
-        demo_set_layer(LAYER_MAIN, MAIN_STARFIELD);
+        demo_set_layer(LAYER_MAIN, layers[LAYER_MAIN]);
         demo_set_layer(LAYER_SCOPE, 0);
         for (n = 1; n <= 50 * 20; n++) {
             source_fill(&src, n * 0.02, wave, 2, spectrum, 2);
@@ -450,6 +509,7 @@ static void test_noisy_scope(void)
     source_close(&src);
 }
 
+/* A kick that stops: the quiet screen comes. */
 static void test_silence(void)
 {
     static Result a;
@@ -497,29 +557,40 @@ static void test_guard(void)
 int main(int argc, char **argv)
 {
     const char *wav = NULL;
-    int i;
+    int i, part = 0;
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--list")) {
             list = 1;
         } else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
             wav = argv[++i];
+        } else if (!strcmp(argv[i], "--part") && i + 1 < argc
+                   && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '4' && !argv[i + 1][1]) {
+            part = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             folder = argv[++i];
             CreateDirectoryA(folder, NULL);
         } else {
-            fprintf(stderr, "demo_test [--wav FILE] [--out FOLDER] [--list]\n");
+            fprintf(stderr, "demo_test [--part 1|2|3|4 | --wav FILE] [--out FOLDER] [--list]\n");
             return 2;
         }
     }
     if (wav)
         return track(wav);
-    test_guard();
-    test_director();
-    test_beat();
-    test_no_beat();
-    test_noisy_scope();
-    test_silence();
+    if (!part || part == 1) {
+        test_guard();
+        test_director();
+        test_no_beat();
+        test_silence();
+    }
+    if (!part || part == 2)
+        test_beat();
+    if (!part || part == 3)
+        test_backgrounds(0, 1);
+    if (!part || part == 4) {
+        test_backgrounds(2, 2);
+        test_noisy_scope();
+    }
     printf(failures ? "%d check(s) FAILED\n" : "demo_test OK\n", failures);
     return failures != 0;
 }

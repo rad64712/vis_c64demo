@@ -2,6 +2,14 @@
 #include <math.h>
 #include <string.h>
 
+float space_middle = 90, space_size = 1;
+
+void space_set_view(float middle, float size)
+{
+    space_middle = middle;
+    space_size = size;
+}
+
 static unsigned char cell_color[SCREEN_H / 8][SCREEN_W / 8]; /* color + 1, 0 if free */
 
 Rotation rotation(float x, float y, float z)

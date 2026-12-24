@@ -124,7 +124,7 @@ static void draw(Framebuffer *fb)
 {
     Vec3 edge[VECTOR_EDGES][2];
     Rotation r = rotation(s.x, s.y, s.z);
-    float size = 275 * (1 + 0.22f * expf(-s.since_beat / 0.16f));
+    float size = 275 * space_size * (1 + 0.22f * expf(-s.since_beat / 0.16f));
     int order[VECTOR_EDGES], i, k;
 
     vector_edges(edge);
@@ -148,7 +148,7 @@ static void draw(Framebuffer *fb)
         float x[2], y[2], z = (e[0].z + e[1].z) / 2;
         for (k = 0; k < 2; k++) {
             x[k] = SCREEN_W / 2 + e[k].x * size / (DISTANCE + e[k].z);
-            y[k] = 90 + e[k].y * size / (DISTANCE + e[k].z);
+            y[k] = space_middle + e[k].y * size / (DISTANCE + e[k].z);
         }
         bitmap_line(fb, x[0], y[0], x[1], y[1], 2,
                     fb_ramps[s.ramp][z < -0.35f ? 6 : z < 0.35f ? 5 : 4]);

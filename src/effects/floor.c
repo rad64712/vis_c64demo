@@ -1,0 +1,63 @@
+/* A checkerboard floor under a raster sky. Each line of it has two colors. */
+#include "effect.h"
+#include "sky.h"
+
+#define HORIZON 112      /* screen line */
+#define DEPTH 30.0f      /* tiles from us to the first line under the horizon */
+
+static struct {
+    float travel, sway, sway_rate, reach, energy, since_beat;
+    int sky, ramp;
+} s;
+
+static void init(unsigned seed)
+{
+    s.travel = rng_range(&seed, 0, 2);
+    s.sway = rng_range(&seed, 0, TAU);
+    s.sway_rate = rng_range(&seed, 0.35f, 0.6f);
+    s.reach = rng_range(&seed, 1.2f, 2.2f); /* tiles */
+    s.sky = rng_next(&seed) >> 16 & 1 ? 0 : 3;
+    s.ramp = rng_next(&seed) % FB_RAMPS;
+    s.energy = 0;
+    s.since_beat = 10;
+}
+
+static void update(float dt, const Audio *audio)
+{
+    s.energy += (audio->energy - s.energy) * approach(dt, 0.4f);
+    s.travel = fmodf(s.travel + (1.0f + 1.4f * s.energy) * dt, 2); /* tiles */
+    s.sway = turn(s.sway, s.sway_rate * dt);
+    s.since_beat += dt;
+    if (audio->beat)
+        s.since_beat = 0;
+}
+
+static void draw(Framebuffer *fb)
+{
+    static const unsigned char light[4] = { 2, 3, 4, 5 }, dark[4] = { 1, 1, 1, 2 };
+    const unsigned char *ramp = fb_ramps[s.ramp];
+    int y, x;
+
+    sky_draw(fb, fb_ramps[s.sky], HORIZON, s.energy, s.since_beat);
+    for (y = HORIZON; y < SCREEN_H; y++) {
+        float below = y - HORIZON + 1.0f, distance = DEPTH / below;
+        float width = below * 0.95f;  /* of a tile, in pixels */
+        float left = s.reach * sinf(s.sway) + 1000 - SCREEN_W / 2 / width;
+        int row = (int)(distance + s.travel);
+        int near_by = (int)(below * 4 / (SCREEN_H - HORIZON + 1));
+        unsigned char *out = &fb->px[SCREEN_Y + y][SCREEN_X];
+        int at, step;
+        if (width < 5) { /* too small to see */
+            fb_rect(fb, 0, y, SCREEN_W, 1, ramp[1]);
+            continue;
+        }
+        at = (int)((left - floorf(left / 2) * 2) * 65536);
+        step = (int)(65536 / width);
+        for (x = 0; x < SCREEN_W; x++) {
+            out[x] = ramp[((at >> 16) + row) & 1 ? light[near_by] : dark[near_by]];
+            at += step;
+        }
+    }
+}
+
+const Effect fx_floor = { "checkerboard", init, update, draw };

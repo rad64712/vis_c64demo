@@ -1,9 +1,10 @@
 # C64 Demo for Winamp 2
 
 A visualization plugin for Winamp 2.x in the style of Commodore 64 demos, driven by
-the music: raster bars, plasma, a landscape made of the bass, sprites, a starfield, 3D
-shapes, a twister, and two scrollers with the track title. Each track loads like a program on a C64, then the demo follows
-the beat and changes one part at a time. Each title gets its own order of effects and
+the music: raster bars, plasma, tunnel, kaleidoscope, fire, a checkerboard floor, a
+landscape made of the bass, a wall made of the track title, sprites, 3D shapes,
+scrollers and more. Each track loads like a program on a C64, then the demo follows the
+beat and changes one part at a time. Each title gets its own order of effects and
 colors, and always the same.
 
 ## Install

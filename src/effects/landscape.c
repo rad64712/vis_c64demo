@@ -1,6 +1,7 @@
 /* A wireframe landscape that flies towards us. Each new row of hills at the horizon is
 ** as high as the bass at that moment, so the last seconds of music pass by. */
 #include "effect.h"
+#include "sky.h"
 #include "space.h"
 
 #define ROWS 15
@@ -62,24 +63,6 @@ static void update(float dt, const Audio *audio)
         s.since_beat = 0;
 }
 
-/* Dark at the top, brighter towards the horizon. Two colors alternate from line to
-** line in between. The glow over the horizon follows the beat. */
-static void draw_sky(Framebuffer *fb)
-{
-    float glow = 9 + 5 * s.energy + 7 * expf(-s.since_beat / 0.15f);
-    int bottom = SCREEN_Y + HORIZON, y;
-
-    fb_set_colors(fb, C64_BLACK, C64_BLACK);
-    for (y = 0; y < bottom; y++) {
-        int above = bottom - y;
-        float shade = above < glow ? 5 - 2 * above / glow : 3 * (1 - (above - glow) / 95);
-        int step = (int)(shade * 2 + 0.5f);
-        int color = step <= 0 ? 0 : step / 2 + (step & y & 1);
-        fb->border[y] = fb->background[y] = fb_ramps[s.sky][color];
-    }
-    fb_clear(fb);
-}
-
 /* The highest thing drawn so far in each screen column: near hills hide far ones. */
 static int top[SCREEN_W];
 
@@ -110,7 +93,7 @@ static void draw(Framebuffer *fb)
     float x[ROWS][COLUMNS], y[ROWS][COLUMNS];
     int i, k;
 
-    draw_sky(fb);
+    sky_draw(fb, fb_ramps[s.sky], HORIZON, s.energy, s.since_beat);
     for (i = 0; i < ROWS; i++) { /* 0 is the nearest */
         const float *height = s.height[(s.newest + 1 + i) % ROWS];
         float z = NEAREST + (i + 1 - s.travel) * 0.62f;

@@ -11,6 +11,10 @@ Rotation rotation(float x, float y, float z); /* angles, applied in this order *
 Vec3 rotate(const Rotation *r, Vec3 v);
 Vec3 mix(Vec3 a, Vec3 b, float part);
 
+/* Where the 3D objects stand: the screen line of their middle, and their size. */
+void space_set_view(float middle, float size);
+extern float space_middle, space_size;
+
 /* Bitmap graphics have one color per 8x8 cell besides the background: the first one
 ** drawn there. So draw what is near first. Call this once per picture and effect. */
 void bitmap_new_frame(void);

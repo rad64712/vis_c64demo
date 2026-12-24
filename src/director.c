@@ -5,13 +5,15 @@
 
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
-    { LAYER_BACKGROUND, BACKGROUND_RASTER, 2 }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 3 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 8 },
+    { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 3 },
+    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 4 },
+    { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 3 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 1 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 3 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -28,22 +30,33 @@ static struct {
     int calm;           /* it was not loud lately, so a jump may come */
 } s;
 
+/* Which main effects go in front of each background, as bits. NONE: it may stand alone. */
+#define BIT(effect) (1 << ((effect) + 1))
+#define NONE BIT(-1)
+#define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER))
+#define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
+static const int fitting[BACKGROUNDS] = {
+    SOLID | BIT(MAIN_STARFIELD) | THIN,  /* raster bars */
+    SOLID | BIT(MAIN_STARFIELD),         /* plasma */
+    SOLID | NONE,                        /* landscape: has lines of its own */
+    SOLID | NONE,                        /* rotozoomer */
+    SOLID | BIT(MAIN_STARFIELD) | NONE,  /* tunnel */
+    SOLID | NONE,                        /* kaleidoscope */
+    SOLID | THIN | NONE,                 /* checkerboard floor */
+    BIT(MAIN_CHAIN) | THIN | NONE        /* fire */
+};
+
 int director_fits(const int layers[LAYER_COUNT])
 {
     int background = layers[LAYER_BACKGROUND], main = layers[LAYER_MAIN];
-    int thin = main == MAIN_VECTOR || main == MAIN_SPHERE;
 
-    if (background == BACKGROUND_PLASMA && thin)
-        return 0; /* lines and dots get lost in it */
-    if (background == BACKGROUND_LANDSCAPE && main != MAIN_CHAIN
-        && main != MAIN_TWISTER && main != -1)
-        return 0; /* it has enough lines of its own */
-    if (main == -1 && background != BACKGROUND_LANDSCAPE)
-        return 0; /* the others are too empty alone */
-    if (layers[LAYER_SCOPE] >= 0
-        && (background == BACKGROUND_LANDSCAPE || thin || main == MAIN_TWISTER))
+    if (!(fitting[background] & BIT(main)))
         return 0;
-    return 1;
+    /* The oscilloscope needs a simple picture. */
+    return layers[LAYER_SCOPE] < 0
+        || ((background == BACKGROUND_RASTER || background == BACKGROUND_PLASMA
+             || background == BACKGROUND_TUNNEL || background == BACKGROUND_FIRE)
+            && (main == MAIN_CHAIN || main == MAIN_STARFIELD || main == -1));
 }
 
 static void plan_next(void)

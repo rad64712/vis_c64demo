@@ -32,7 +32,10 @@ set(DEMO_SOURCES
     src/transition.h src/winamp_ipc.h
     src/effects/effect.h src/effects/scroller.h src/effects/screens.c src/effects/screens.h
     src/effects/space.c src/effects/space.h src/effects/vector.h
-    src/effects/chain.c src/effects/dycp.c src/effects/landscape.c
+    src/effects/field.c src/effects/field.h src/effects/sky.c src/effects/sky.h
+    src/effects/chain.c src/effects/dycp.c src/effects/fire.c src/effects/floor.c
+    src/effects/kaleido.c src/effects/landscape.c src/effects/rotozoom.c
+    src/effects/tunnel.c
     src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
     src/effects/twister.c src/effects/vector.c
     src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)

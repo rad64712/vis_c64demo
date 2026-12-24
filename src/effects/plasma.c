@@ -1,18 +1,13 @@
-/* Plasma on the 320x200 screen. As in a hires bitmap, each 8x8 cell has only two
-** colors: neighbours on the color ramp, dithered pixel by pixel. */
+/* Plasma on the 320x200 screen. */
 #include "effect.h"
+#include "field.h"
 
-#define CYCLE (2 * FB_RAMP_LEN - 2) /* up the ramp and down again */
-#define SPAN ((FB_RAMP_LEN - 1) * 16) /* sixteen dither steps per color */
-
-static const unsigned char bayer[4][4] = {
-    { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
-};
+#define SPAN ((FB_RAMP_LEN - 1) * FIELD_STEPS)
 
 static struct {
     float phase[4], rate[4], scale[4];
     float energy, bass, offset, target;
-    unsigned char cycle[CYCLE];
+    unsigned char cycle[FIELD_CYCLE];
     unsigned short distance[SCREEN_H][SCREEN_W];
 } s;
 
@@ -30,8 +25,7 @@ static void init(unsigned seed)
     s.scale[1] = 1 / rng_range(&seed, 18, 34); /* rows */
     s.scale[2] = 1 / rng_range(&seed, 38, 60); /* diagonals */
     s.scale[3] = 1 / rng_range(&seed, 16, 28); /* rings */
-    for (i = 0; i < CYCLE; i++)
-        s.cycle[i] = ramp[i < FB_RAMP_LEN ? i : CYCLE - i];
+    field_cycle(s.cycle, ramp);
     for (y = 0; y < SCREEN_H; y++)
         for (x = 0; x < SCREEN_W; x++)
             s.distance[y][x] =
@@ -50,48 +44,28 @@ static void update(float dt, const Audio *audio)
     if (audio->beat)
         s.target += 1; /* one color further */
     s.offset += (s.target - s.offset) * approach(dt, 0.08f);
-    if (s.offset >= CYCLE) {
-        s.offset -= CYCLE;
-        s.target -= CYCLE;
+    if (s.offset >= FIELD_CYCLE) {
+        s.offset -= FIELD_CYCLE;
+        s.target -= FIELD_CYCLE;
     }
-}
-
-static void fill_wave(int *table, int n, float scale, float phase, float strength)
-{
-    int i;
-    for (i = 0; i < n; i++)
-        table[i] = (int)(sinf(i * scale + phase) * strength * 256);
-}
-
-static int limit(int v, int low, int high)
-{
-    return v < low ? low : v > high ? high : v;
 }
 
 static void draw(Framebuffer *fb)
 {
     static int columns[SCREEN_W], rows[SCREEN_H], diagonals[SCREEN_W + SCREEN_H], rings[400];
-    int offset = (int)(s.offset * 16), cx, cy, x, y;
+    int offset = (int)(s.offset * FIELD_STEPS), x, y;
 
-    fill_wave(columns, SCREEN_W, s.scale[0], s.phase[0], 15);
-    fill_wave(rows, SCREEN_H, s.scale[1], s.phase[1], 15);
-    fill_wave(diagonals, SCREEN_W + SCREEN_H, s.scale[2], s.phase[2], 15);
-    fill_wave(rings, 400, s.scale[3], s.phase[3], 10 + 14 * s.bass);
+    field_wave(columns, SCREEN_W, s.scale[0], s.phase[0], 15);
+    field_wave(rows, SCREEN_H, s.scale[1], s.phase[1], 15);
+    field_wave(diagonals, SCREEN_W + SCREEN_H, s.scale[2], s.phase[2], 15);
+    field_wave(rings, 400, s.scale[3], s.phase[3], 10 + 14 * s.bass);
 
-#define VALUE(x, y) (limit((columns[x] + rows[y] + diagonals[(x) + (y)] \
-        + rings[s.distance[y][x]]) / 256 + SPAN / 2, 0, SPAN - 1) + offset)
-    for (cy = 0; cy < SCREEN_H; cy += 8)
-        for (cx = 0; cx < SCREEN_W; cx += 8) {
-            int base = VALUE(cx + 4, cy + 4) / 16;
-            int dark = s.cycle[base % CYCLE], light = s.cycle[(base + 1) % CYCLE];
-            for (y = cy; y < cy + 8; y++) {
-                unsigned char *out = &fb->px[SCREEN_Y + y][SCREEN_X + cx];
-                for (x = cx; x < cx + 8; x++)
-                    *out++ = (unsigned char)(VALUE(x, y) - base * 16 > bayer[y & 3][x & 3]
-                                             ? light : dark);
-            }
-        }
-#undef VALUE
+    for (y = 0; y < SCREEN_H; y++)
+        for (x = 0; x < SCREEN_W; x++)
+            field[y][x] = (short)(field_limit((columns[x] + rows[y] + diagonals[x + y]
+                              + rings[s.distance[y][x]]) / 256 + SPAN / 2, 0, SPAN - 1)
+                          + offset);
+    field_draw(fb, s.cycle, FIELD_CYCLE, 0);
     /* The border takes the ramp's dark colors. */
     fb_set_colors(fb, s.cycle[1], C64_BLACK);
 }

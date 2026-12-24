@@ -60,6 +60,8 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/transition.c` mosaic and raster wipe; `src/shifter.c` bends and tears lines
 - `src/flashguard.c` keeps back finished pictures that would flash too often
 - `src/effects/screens.c`  boot screen and quiet screen
+- `src/effects/field.c`  smooth patterns with two dithered colors per 8x8 cell
+- `src/effects/sky.c`    evening sky in raster lines, for the landscape and the floor
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `host/host.c`     32-bit test host EXE
@@ -107,4 +109,4 @@ Inspect saved frames before claiming that an effect works.
 7. Lookup tables: rotozoomer, tunnel, kaleidoscope, checkerboard floor. Also fire.
 8. Configuration dialog and first public release
 
-Current milestone: 7
+Current milestone: 8

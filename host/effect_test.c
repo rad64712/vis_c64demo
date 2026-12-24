@@ -142,26 +142,82 @@ static void test_raster(void)
     check(wrong == 0, "raster bars", "a line has more than one color");
 }
 
-static void test_plasma(void)
+/* Full-screen patterns: two colors per cell. */
+static void test_cells(void)
 {
     static Framebuffer fb;
-    int seed, cx, cy, x, y, wrong = 0;
+    static const Effect *const users[] = {
+        &fx_plasma, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_fire
+    };
+    int k, seed, cx, cy, x, y;
+
+    for (k = 0; k < 5; k++) {
+        int wrong = 0, most = 0;
+        for (seed = 1; seed <= 20; seed++) {
+            unsigned all = 0;
+            int colors = 0;
+            run_effect(users[k], seed, 50, seed * 0.7f, &fb);
+            for (cy = 0; cy < SCREEN_H; cy += 8)
+                for (cx = 0; cx < SCREEN_W; cx += 8) {
+                    unsigned seen = 0;
+                    for (y = 0; y < 8; y++)
+                        for (x = 0; x < 8; x++)
+                            seen |= 1u << fb.px[SCREEN_Y + cy + y][SCREEN_X + cx + x];
+                    all |= seen;
+                    seen &= seen - 1;
+                    wrong += (seen & (seen - 1)) != 0;
+                }
+            for (; all; all &= all - 1)
+                colors++;
+            most = max(most, colors);
+        }
+        printf("%-13s up to %d colors, %d cells with more than two\n", users[k]->name,
+               most, wrong);
+        check(!wrong, users[k]->name, "a cell has more than two colors");
+        check(most >= 3, users[k]->name, "almost no colors");
+    }
+}
+
+static void test_floor(void)
+{
+    static Framebuffer fb;
+    int seed, x, y, wrong = 0, tiled = 0;
 
     for (seed = 1; seed <= 20; seed++) {
-        run_effect(&fx_plasma, seed, 50, seed * 0.7f, &fb);
-        for (cy = 0; cy < SCREEN_H; cy += 8)
-            for (cx = 0; cx < SCREEN_W; cx += 8) {
-                unsigned seen = 0;
-                int colors = 0;
-                for (y = 0; y < 8; y++)
-                    for (x = 0; x < 8; x++)
-                        seen |= 1u << fb.px[SCREEN_Y + cy + y][SCREEN_X + cx + x];
-                for (; seen; seen &= seen - 1)
-                    colors++;
-                wrong += colors > 2;
-            }
+        run_effect(&fx_floor, seed, 50, seed * 0.7f, &fb);
+        for (y = 0; y < SCREEN_H; y++) {
+            unsigned seen = 0;
+            for (x = 0; x < SCREEN_W; x++)
+                seen |= 1u << fb.px[SCREEN_Y + y][SCREEN_X + x];
+            seen &= seen - 1;
+            tiled += seen != 0;
+            wrong += (seen & (seen - 1)) != 0;
+        }
     }
-    check(wrong == 0, "plasma", "a cell has more than two colors");
+    check(!wrong, "checkerboard", "a line has more than two colors");
+    check(tiled > 20 * 60, "checkerboard", "hardly any tiles");
+}
+
+/* The wall of letters must work with any title. */
+static void test_rotozoom(void)
+{
+    static Framebuffer fb;
+    static char longest[2000];
+    static const char *const titles[] = { "", "   ", "A", "AB C", "\x7f\x01", longest };
+    int k, x, y;
+
+    memset(longest, 'W', sizeof longest - 1);
+    for (k = 0; k < 6; k++) {
+        int letters = 0;
+        scroller_set_text(titles[k]);
+        run_effect(&fx_rotozoom, 3, 50, 2, &fb);
+        for (y = 0; y < SCREEN_H; y++)
+            for (x = 0; x < SCREEN_W; x++)
+                letters += fb.px[SCREEN_Y + y][SCREEN_X + x] != fb.background[SCREEN_Y + y];
+        letters = letters * 100 / (SCREEN_W * SCREEN_H);
+        check(k == 4 || (letters > 15 && letters < 70), "rotozoomer", "no letters");
+    }
+    scroller_set_text("HELLO WORLD 1234");
 }
 
 /* Bitmap effects on a black background: one color per cell besides it. The sky of the
@@ -632,9 +688,16 @@ int main(int argc, char **argv)
     test_common(&fx_twister, "twister");
     test_common(&fx_landscape, "landscape");
     test_common(&fx_dycp, "dycp");
+    test_common(&fx_rotozoom, "rotozoom");
+    test_common(&fx_tunnel, "tunnel");
+    test_common(&fx_kaleido, "kaleido");
+    test_common(&fx_floor, "floor");
+    test_common(&fx_fire, "fire");
     test_common(&fx_scope, "scope");
     test_raster();
-    test_plasma();
+    test_cells();
+    test_floor();
+    test_rotozoom();
     test_bitmaps();
     test_morph();
     test_sprites();
