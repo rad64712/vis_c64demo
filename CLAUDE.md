@@ -12,8 +12,12 @@ random but choreographed combinations, driven by the music.
 ## Hard constraints
 - Windows, C, Win32 API, **32-bit x86 only**. An x64 DLL will not load in Winamp 2.
 - CMake + MSVC, static runtime (`/MT`, `/MTd` for debug). No redistributable DLLs.
-- Use `sdk/vis.h` from the Winamp SDK. Never recreate it from memory. If it is
-  missing, stop and ask me.
+- Use `sdk/vis.h`. It comes from the Geiss plugin repo (3-clause BSD, keep its
+  license notice), because the Winamp SDK doesn't include it. Never recreate it from
+  memory. If it is missing, stop and ask me. `sdk/wa_ipc.h` is from the Winamp 5.55 SDK.
+- The target is Winamp 2.95. Test only with the copy in `C:\dev\winamp-test`, and never
+  touch the install in Program Files. Deploy with `tools/deploy.ps1` while Winamp is
+  closed, because a loaded DLL is locked.
 - Export `winampVisGetHeader` undecorated. Verify with `dumpbin /exports`.
 - The plugin runs inside Winamp's process, so a crash kills the player. Check every
   allocation and handle, and free everything in `Quit`.
@@ -68,4 +72,4 @@ Inspect saved frames before claiming that an effect works.
 4. Raster bars, sine scroller (track title), sprite chain
 5. Director and transitions, then more effects
 
-Current milestone: 1
+Current milestone: 2

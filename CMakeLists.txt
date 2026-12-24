@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.20)
+project(vis_c64demo C)
+
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+  message(FATAL_ERROR
+    "Winamp 2 needs a 32-bit MSVC build. Delete the build folder and run: "
+    "cmake -S . -B build -A Win32")
+endif()
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Static runtime, so no redistributable DLLs are needed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# The host looks for the plugin in its own folder: build/bin/<config>.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+# C5105: winbase.h in SDK 10.0.19041 triggers it in C11 mode.
+add_compile_options(/W4 /WX /wd5105)
+add_compile_definitions(WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+include_directories(sdk src)
+
+add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h)
+target_link_libraries(vis_c64demo PRIVATE user32 gdi32 winmm)
+
+add_executable(host host/host.c src/vis_api.h)
+target_link_libraries(host PRIVATE user32 gdi32)
