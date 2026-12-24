@@ -60,6 +60,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/transition.c` mosaic and raster wipe; `src/shifter.c` bends and tears lines
 - `src/flashguard.c` keeps back finished pictures that would flash too often
 - `src/effects/screens.c`  boot screen and quiet screen
+- `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `host/host.c`     32-bit test host EXE
 - `host/source.c`   test signals and WAV files, delivered the way Winamp does
@@ -88,6 +89,7 @@ Inspect saved frames before claiming that an effect works.
 - Every frame: levels drive amplitude, speed and color cycling.
 - On a beat: small hits only (palette step, sprite bounce, border flash).
 - Every 16 or 32 beats, or on a big energy jump: swap one layer.
+- `director_fits` says which effects go together. Check pictures of new pairs.
 - No clear beat: change on a timer.
 - Seed the RNG from the track title, so each song gets a repeatable demo.
 
@@ -105,4 +107,4 @@ Inspect saved frames before claiming that an effect works.
 7. Lookup tables: rotozoomer, tunnel, kaleidoscope, checkerboard floor. Also fire.
 8. Configuration dialog and first public release
 
-Current milestone: 6
+Current milestone: 7

@@ -9,6 +9,12 @@
 /* The slots of the picture. Each shows one of its effects, or -1 for none. */
 enum { LAYER_BACKGROUND, LAYER_MAIN, LAYER_TEXT, LAYER_SCOPE, LAYER_SHIFTER, LAYER_COUNT };
 
+/* The effects of each layer. */
+enum { BACKGROUND_RASTER, BACKGROUND_PLASMA, BACKGROUND_LANDSCAPE, BACKGROUNDS };
+enum { MAIN_CHAIN, MAIN_STARFIELD, MAIN_VECTOR, MAIN_SPHERE, MAIN_TWISTER, MAINS };
+enum { TEXT_SINE, TEXT_DYCP, TEXTS };
+#define MOST_EFFECTS MAINS /* that any layer has */
+
 #define MIN_CHANGE_GAP 8.0f /* seconds between two changes */
 
 typedef struct {
@@ -17,6 +23,9 @@ typedef struct {
     unsigned seed;     /* for the new effect and the transition */
     int tear;          /* 1: the music got much louder, tear the picture */
 } Decision;
+
+/* 1 if these effects look good together. */
+int director_fits(const int layers[LAYER_COUNT]);
 
 /* Chooses the first effects of a song. */
 void director_start(unsigned seed, int layers[LAYER_COUNT]);

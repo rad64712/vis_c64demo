@@ -1,0 +1,96 @@
+#include "space.h"
+#include <math.h>
+#include <string.h>
+
+static unsigned char cell_color[SCREEN_H / 8][SCREEN_W / 8]; /* color + 1, 0 if free */
+
+Rotation rotation(float x, float y, float z)
+{
+    float sx = sinf(x), cx = cosf(x), sy = sinf(y), cy = cosf(y), sz = sinf(z), cz = cosf(z);
+    Rotation r = { {
+        { cy * cz, sx * sy * cz - cx * sz, cx * sy * cz + sx * sz },
+        { cy * sz, sx * sy * sz + cx * cz, cx * sy * sz - sx * cz },
+        { -sy, sx * cy, cx * cy }
+    } };
+    return r;
+}
+
+Vec3 rotate(const Rotation *r, Vec3 v)
+{
+    Vec3 out;
+    out.x = r->m[0][0] * v.x + r->m[0][1] * v.y + r->m[0][2] * v.z;
+    out.y = r->m[1][0] * v.x + r->m[1][1] * v.y + r->m[1][2] * v.z;
+    out.z = r->m[2][0] * v.x + r->m[2][1] * v.y + r->m[2][2] * v.z;
+    return out;
+}
+
+Vec3 mix(Vec3 a, Vec3 b, float part)
+{
+    a.x += (b.x - a.x) * part;
+    a.y += (b.y - a.y) * part;
+    a.z += (b.z - a.z) * part;
+    return a;
+}
+
+void bitmap_new_frame(void)
+{
+    memset(cell_color, 0, sizeof cell_color);
+}
+
+static void plot(Framebuffer *fb, int x, int y, int color)
+{
+    unsigned char *cell;
+
+    if (x < 0 || x >= SCREEN_W || y < 0 || y >= SCREEN_H)
+        return;
+    cell = &cell_color[y / 8][x / 8];
+    if (!*cell)
+        *cell = (unsigned char)(color + 1);
+    fb->px[SCREEN_Y + y][SCREEN_X + x] = (unsigned char)(*cell - 1);
+}
+
+void bitmap_dot(Framebuffer *fb, int x, int y, int size, int color)
+{
+    int dx, dy;
+    for (dy = 0; dy < size; dy++)
+        for (dx = 0; dx < size; dx++)
+            plot(fb, x + dx, y + dy, color);
+}
+
+/* Shortens the line to the part with low <= a <= high; b is the other coordinate. */
+static int clip(float *a0, float *b0, float *a1, float *b1, float low, float high)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        float edge = i ? high : low, sign = i ? -1.0f : 1.0f;
+        float d0 = (*a0 - edge) * sign, d1 = (*a1 - edge) * sign;
+        if (d0 < 0 && d1 < 0)
+            return 0;
+        if (d0 < 0) {
+            *b0 += (*b1 - *b0) * d0 / (d0 - d1);
+            *a0 = edge;
+        } else if (d1 < 0) {
+            *b1 += (*b0 - *b1) * d1 / (d1 - d0);
+            *a1 = edge;
+        }
+    }
+    return 1;
+}
+
+void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int size,
+                 int color)
+{
+    float longest;
+    int i, steps;
+
+    /* A little outside the screen, so that thick lines do not end early. */
+    if (!clip(&x0, &y0, &x1, &y1, -4, SCREEN_W + 4) || !clip(&y0, &x0, &y1, &x1, -4, SCREEN_H + 4))
+        return;
+    longest = max(fabsf(x1 - x0), fabsf(y1 - y0));
+    steps = (int)ceilf(longest);
+    for (i = 0; i <= steps; i++) {
+        float part = steps ? (float)i / steps : 0;
+        bitmap_dot(fb, (int)floorf(x0 + (x1 - x0) * part), (int)floorf(y0 + (y1 - y0) * part),
+                   size, color);
+    }
+}

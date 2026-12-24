@@ -31,7 +31,10 @@ set(DEMO_SOURCES
     src/sprite.c src/sprite.h src/title.c src/title.h src/transition.c
     src/transition.h src/winamp_ipc.h
     src/effects/effect.h src/effects/scroller.h src/effects/screens.c src/effects/screens.h
-    src/effects/chain.c src/effects/plasma.c src/effects/raster.c
+    src/effects/space.c src/effects/space.h src/effects/vector.h
+    src/effects/chain.c src/effects/dycp.c src/effects/landscape.c
+    src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
+    src/effects/twister.c src/effects/vector.c
     src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)
 
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h

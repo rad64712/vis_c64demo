@@ -1,0 +1,23 @@
+/* Points and lines in space, and drawing them the way a C64 bitmap allows. */
+#ifndef SPACE_H
+#define SPACE_H
+
+#include "fb.h"
+
+typedef struct { float x, y, z; } Vec3;     /* x right, y down, z away from us */
+typedef struct { float m[3][3]; } Rotation;
+
+Rotation rotation(float x, float y, float z); /* angles, applied in this order */
+Vec3 rotate(const Rotation *r, Vec3 v);
+Vec3 mix(Vec3 a, Vec3 b, float part);
+
+/* Bitmap graphics have one color per 8x8 cell besides the background: the first one
+** drawn there. So draw what is near first. Call this once per picture and effect. */
+void bitmap_new_frame(void);
+
+/* Both are clipped to the screen. size: pixels are size * size blocks. */
+void bitmap_dot(Framebuffer *fb, int x, int y, int size, int color);
+void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int size,
+                 int color);
+
+#endif

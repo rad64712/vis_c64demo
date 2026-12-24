@@ -13,13 +13,14 @@
 static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 
 /* The shifter is no effect of its own: it bends what the others have drawn. */
-static const Effect *const effects[LAYER_COUNT][2] = {
-    { &fx_raster, &fx_plasma },
-    { &fx_chain, &fx_starfield },
-    { &fx_scroller, 0 },
-    { &fx_scope, 0 },
-    { 0, 0 }
+static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
+    { &fx_raster, &fx_plasma, &fx_landscape },
+    { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister },
+    { &fx_scroller, &fx_dycp },
+    { &fx_scope },
+    { 0 }
 };
+static const int effect_count[LAYER_COUNT] = { BACKGROUNDS, MAINS, TEXTS, 1, 1 };
 
 typedef struct {
     int kind;                /* SCENE_... or FROZEN */
@@ -44,11 +45,6 @@ static struct {
 
 static Framebuffer shown;    /* the last finished picture */
 static Framebuffer frozen;   /* a copy of it to leave from */
-
-static int effect_count(int layer)
-{
-    return effects[layer][1] ? 2 : 1;
-}
 
 static const Effect *effect_of(const Scene *scene, int layer)
 {
@@ -103,7 +99,7 @@ void demo_start(const char *title)
     memcpy(s.first, show.layers, sizeof s.first);
     scroller_set_text(title);
     for (layer = 0; layer < LAYER_COUNT; layer++)
-        for (i = 0; i < effect_count(layer); i++)
+        for (i = 0; i < effect_count[layer]; i++)
             if (effects[layer][i])
                 effects[layer][i]->init(rng_next(&seed));
     s.tear = TEAR_SECONDS;
@@ -269,7 +265,7 @@ int demo_layer(int layer)
 void demo_set_layer(int layer, int effect)
 {
     if (s.scene.kind != SCENE_SHOW || layer < 0 || layer >= LAYER_COUNT || effect < -1
-        || effect >= effect_count(layer))
+        || effect >= effect_count[layer])
         return;
     s.scene.layers[layer] = effect;
     director_pause();
@@ -278,7 +274,7 @@ void demo_set_layer(int layer, int effect)
 void demo_next(int layer)
 {
     int next = demo_layer(layer) + 1;
-    demo_set_layer(layer, next < effect_count(layer) ? next : -1);
+    demo_set_layer(layer, next < effect_count[layer] ? next : -1);
 }
 
 void demo_change_now(void)

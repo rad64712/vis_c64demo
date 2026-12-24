@@ -14,12 +14,13 @@ typedef struct {
     void (*draw)(Framebuffer *fb);
 } Effect;
 
-/* Backgrounds: raster bars also set the border colors, plasma fills the screen. */
-extern const Effect fx_raster, fx_plasma;
+/* Backgrounds: raster bars and the landscape's sky also set the border colors, plasma
+** fills the screen. */
+extern const Effect fx_raster, fx_plasma, fx_landscape;
 /* Main */
-extern const Effect fx_chain, fx_starfield, fx_scope;
+extern const Effect fx_chain, fx_starfield, fx_vector, fx_sphere, fx_twister, fx_scope;
 /* Text */
-extern const Effect fx_scroller;
+extern const Effect fx_scroller, fx_dycp;
 
 #define TAU 6.2831853f
 

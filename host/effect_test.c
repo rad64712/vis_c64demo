@@ -3,6 +3,7 @@
 #include "demo.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
+#include "effects/vector.h"
 #include "font.h"
 #include "image.h"
 #include "shifter.h"
@@ -163,6 +164,109 @@ static void test_plasma(void)
     check(wrong == 0, "plasma", "a cell has more than two colors");
 }
 
+/* Bitmap effects on a black background: one color per cell besides it. The sky of the
+** landscape is made of line colors, so there only the ground counts. */
+static void test_bitmaps(void)
+{
+    static Framebuffer fb;
+    static const Effect *const users[] = { &fx_vector, &fx_sphere, &fx_landscape };
+    int k, seed, cx, cy, x, y;
+
+    for (k = 0; k < 3; k++) {
+        int wrong = 0, fewest = FB_W * FB_H;
+        for (seed = 1; seed <= 30; seed++) {
+            int pixels = 0;
+            Audio a = make_audio(seed % 3 * 0.5f, 100);
+            int n;
+            users[k]->init(seed);
+            for (n = 0; n < seed * 30; n++) {
+                a.beat = beat_at(n, 50);
+                users[k]->update(0.02f, &a);
+            }
+            fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+            fb_clear(&fb);
+            users[k]->draw(&fb);
+            for (cy = users[k] == &fx_landscape ? 88 : 0; cy < SCREEN_H; cy += 8)
+                for (cx = 0; cx < SCREEN_W; cx += 8) {
+                    unsigned seen = 0;
+                    for (y = 0; y < 8; y++)
+                        for (x = 0; x < 8; x++) {
+                            int c = fb.px[SCREEN_Y + cy + y][SCREEN_X + cx + x];
+                            if (c != C64_BLACK) {
+                                seen |= 1u << c;
+                                pixels++;
+                            }
+                        }
+                    wrong += (seen & (seen - 1)) != 0;
+                }
+            fewest = min(fewest, pixels);
+        }
+        printf("%-13s at least %d pixels, %d cells with too many colors\n",
+               users[k]->name, fewest, wrong);
+        check(!wrong, users[k]->name, "a cell has more than two colors");
+        check(fewest > 400, users[k]->name, "almost nothing is drawn");
+    }
+
+    /* Lines that start or end far outside. Writing past the screen would show. */
+    fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+    fb_clear(&fb);
+    bitmap_new_frame();
+    bitmap_line(&fb, -5000, 100, 5000, 100, 2, C64_WHITE);
+    bitmap_line(&fb, 100, -3000, 100, 9000, 2, C64_WHITE);
+    bitmap_line(&fb, -900, -900, 1200, 1200, 2, C64_WHITE);
+    bitmap_line(&fb, -500, -10, -400, 900, 2, C64_WHITE);
+    bitmap_line(&fb, 50, 50, 50, 50, 1, C64_WHITE);
+    for (y = 0, k = 0; y < FB_H; y++)
+        for (x = 0; x < FB_W; x++)
+            if (y < SCREEN_Y || y >= SCREEN_Y + SCREEN_H || x < SCREEN_X
+                || x >= SCREEN_X + SCREEN_W)
+                k += fb.px[y][x] != C64_BLACK;
+    check(!k, "lines", "drawn outside the screen");
+    for (x = 0, k = 0; x < SCREEN_W; x++)
+        k += fb.px[SCREEN_Y + 100][SCREEN_X + x] == C64_WHITE;
+    check(k == SCREEN_W && fb.px[SCREEN_Y + 199][SCREEN_X + 100] == C64_WHITE
+          && fb.px[SCREEN_Y + 150][SCREEN_X + 150] == C64_WHITE, "lines",
+          "clipping moves a line");
+}
+
+/* Every shape has 12 real, different edges, and nothing jumps while they fly. */
+static void test_morph(void)
+{
+    Vec3 e[VECTOR_EDGES][2], last[VECTOR_EDGES][2];
+    Audio a = make_audio(0.6f, 100);
+    float farthest = 0, moved = 0;
+    int shape, i, j, k, n;
+
+    for (shape = 0; shape < VECTOR_SHAPES; shape++) {
+        vector_shape(shape, e);
+        for (i = 0; i < VECTOR_EDGES; i++) {
+            check(fabsf(e[i][0].x - e[i][1].x) + fabsf(e[i][0].y - e[i][1].y)
+                  + fabsf(e[i][0].z - e[i][1].z) > 0.3f, "vector morph", "an edge is missing");
+            for (j = 0; j < i; j++)
+                check(memcmp(e[i], e[j], sizeof e[i]) != 0, "vector morph", "an edge twice");
+        }
+    }
+    fx_vector.init(4);
+    vector_edges(last);
+    for (n = 1; n < 50 * 120; n++) {
+        a.beat = beat_at(n, 50);
+        fx_vector.update(0.02f, &a);
+        vector_edges(e);
+        for (i = 0; i < VECTOR_EDGES; i++)
+            for (k = 0; k < 2; k++) {
+                float step = fabsf(e[i][k].x - last[i][k].x) + fabsf(e[i][k].y - last[i][k].y)
+                           + fabsf(e[i][k].z - last[i][k].z);
+                farthest = max(farthest, step);
+                moved += step;
+            }
+        memcpy(last, e, sizeof last);
+    }
+    printf("vector morph  corners move at most %.3f per frame, the cube is 1.6 wide\n",
+           farthest);
+    check(moved > 100, "vector morph", "it never changes");
+    check(farthest < 0.15f, "vector morph", "a corner jumps");
+}
+
 static void test_sprites(void)
 {
     static Framebuffer fb;
@@ -210,7 +314,7 @@ static void test_scope(void)
 {
     static Framebuffer fb;
     static const struct { int amplitude, low, high; } cases[] = {
-        { 100, 50, 100 }, { 16, 5, 25 }, { 0, 1, 5 }
+        { 100, 35, 60 }, { 16, 5, 15 }, { 0, 1, 5 }
     };
     int k, x, y;
 
@@ -239,7 +343,7 @@ static void test_scope(void)
     }
 }
 
-static void test_scroller(void)
+static void test_scroller(const Effect *e)
 {
     static Framebuffer fb, empty;
     static char longest[2000];
@@ -251,23 +355,23 @@ static void test_scroller(void)
     a.beat = 0;
     for (k = 0; k < 3; k++) {
         int visible = 0, gone = 0;
-        fx_scroller.init(5);
+        e->init(5);
         scroller_set_text(texts[k]);
         fb_set_colors(&empty, C64_LIGHT_BLUE, C64_BLUE);
         fb_clear(&empty);
         fb_cover_border(&empty);
         for (n = 0; n < 60 * 25; n++) { /* long enough for 255 letters to pass */
-            fx_scroller.update(0.04f, &a);
+            e->update(0.04f, &a);
             if (n % 10 == 0) {
-                draw_effect(&fx_scroller, &fb);
+                draw_effect(e, &fb);
                 if (differing_pixels(&fb, &empty))
                     visible++;
                 else if (visible)
                     gone = 1;
             }
         }
-        check(k == 0 ? !visible : visible, "sine scroller", "text missing, or shown when empty");
-        check(k == 0 || gone, "sine scroller", "the text never leaves the screen");
+        check(k == 0 ? !visible : visible, e->name, "text missing, or shown when empty");
+        check(k == 0 || gone, e->name, "the text never leaves the screen");
     }
 }
 
@@ -409,14 +513,14 @@ static void test_demo(void)
     Audio a = make_audio(0.6f, 100);
     LARGE_INTEGER t0, t1, freq;
     char name[32];
-    int i, n, used[2][2] = {{0}};
+    int i, n, used[2][MOST_EFFECTS + 1] = {{0}};
     double ms;
 
     for (i = 0; i < 8; i++) {
         run_demo(&a, &clock, titles[i], 9);
         check(demo_scene() == SCENE_SHOW, "demo", "still not started after 9 seconds");
-        used[0][demo_layer(LAYER_BACKGROUND)]++;
-        used[1][demo_layer(LAYER_MAIN)]++;
+        used[0][demo_layer(LAYER_BACKGROUND) + 1]++;
+        used[1][demo_layer(LAYER_MAIN) + 1]++;
         demo_draw(&fb);
         run_demo(&a, &clock, titles[i], 9);
         demo_draw(&again);
@@ -424,8 +528,9 @@ static void test_demo(void)
         snprintf(name, sizeof name, "demo_%d", i + 1);
         save(&fb, name);
     }
-    check(used[0][0] && used[0][1] && used[1][0] && used[1][1], "demo",
-          "titles never choose some of the effects");
+    for (i = 0, n = 0; i <= MOST_EFFECTS; i++)
+        n += (used[0][i] > 0) + (used[1][i] > 0);
+    check(n >= 5, "demo", "the titles all begin alike");
 
     /* A second title soon after the first gets no boot screen, a later one does. */
     demo_start("NEXT");
@@ -461,6 +566,39 @@ static void test_demo(void)
     check(demo_changing(), "demo", "no change on request");
 }
 
+/* A picture of every combination that the director may choose. */
+static void save_pairs(void)
+{
+    static Framebuffer fb;
+    static BeatClock clock;
+    Audio a = make_audio(0.6f, 60);
+    int layers[LAYER_COUNT] = { 0, 0, 0, -1, -1 }, b, m, t, n, pairs = 0;
+    char name[32];
+
+    for (b = 0; b < BACKGROUNDS; b++)
+        for (m = -1; m < MAINS; m++) {
+            layers[LAYER_BACKGROUND] = b;
+            layers[LAYER_MAIN] = m;
+            if (!director_fits(layers))
+                continue;
+            t = pairs++ % TEXTS;
+            demo_init();
+            demo_start("OPERATION LIBERTY BELL");
+            demo_change_now();
+            demo_set_layer(LAYER_BACKGROUND, b);
+            demo_set_layer(LAYER_MAIN, m);
+            demo_set_layer(LAYER_TEXT, t);
+            for (n = 1; n <= 50 * 6; n++) {
+                clock.beat = beat_at(n, 50);
+                demo_update(0.02f, &a, &clock);
+            }
+            demo_draw(&fb);
+            snprintf(name, sizeof name, "pair_%d_%d", b, m + 1);
+            save(&fb, name);
+        }
+    printf("%d pairs of background and main effect\n", pairs);
+}
+
 static void save_font(void)
 {
     static Framebuffer fb;
@@ -489,16 +627,25 @@ int main(int argc, char **argv)
     test_common(&fx_chain, "chain");
     test_common(&fx_starfield, "starfield");
     test_common(&fx_scroller, "scroller");
+    test_common(&fx_vector, "vector");
+    test_common(&fx_sphere, "sphere");
+    test_common(&fx_twister, "twister");
+    test_common(&fx_landscape, "landscape");
+    test_common(&fx_dycp, "dycp");
     test_common(&fx_scope, "scope");
     test_raster();
     test_plasma();
+    test_bitmaps();
+    test_morph();
     test_sprites();
     test_scope();
-    test_scroller();
+    test_scroller(&fx_scroller);
+    test_scroller(&fx_dycp);
     test_titles();
     test_screens();
     test_shifter();
     test_demo();
+    save_pairs();
     save_font();
     printf(failures ? "%d check(s) FAILED\n" : "effect_test OK\n", failures);
     return failures != 0;

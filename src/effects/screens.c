@@ -118,6 +118,7 @@ void quiet_draw(Framebuffer *fb, float seconds)
 
     fb_set_colors(fb, C64_LIGHT_BLUE, C64_BLUE);
     fb_clear(fb);
+    print(&c, "GREETINGS FROM CLAUDE AND RADEK\n\n", 100);
     print(&c, "READY.\n", 100);
     draw_cursor(&c, seconds);
 }

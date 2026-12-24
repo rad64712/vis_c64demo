@@ -5,10 +5,13 @@
 
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
-    { LAYER_BACKGROUND, 0, 3 }, { LAYER_BACKGROUND, 1, 3 },
-    { LAYER_MAIN, 0, 3 }, { LAYER_MAIN, 1, 3 },
-    { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, 0, 6 },
-    { LAYER_SCOPE, -1, 3 }, { LAYER_SCOPE, 0, 1 },
+    { LAYER_BACKGROUND, BACKGROUND_RASTER, 2 }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 3 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 8 },
+    { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
+    { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
+    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, -1, 1 },
+    { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 1 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -24,6 +27,24 @@ static struct {
     float fast, slow;   /* loudness over a short and a long time */
     int calm;           /* it was not loud lately, so a jump may come */
 } s;
+
+int director_fits(const int layers[LAYER_COUNT])
+{
+    int background = layers[LAYER_BACKGROUND], main = layers[LAYER_MAIN];
+    int thin = main == MAIN_VECTOR || main == MAIN_SPHERE;
+
+    if (background == BACKGROUND_PLASMA && thin)
+        return 0; /* lines and dots get lost in it */
+    if (background == BACKGROUND_LANDSCAPE && main != MAIN_CHAIN
+        && main != MAIN_TWISTER && main != -1)
+        return 0; /* it has enough lines of its own */
+    if (main == -1 && background != BACKGROUND_LANDSCAPE)
+        return 0; /* the others are too empty alone */
+    if (layers[LAYER_SCOPE] >= 0
+        && (background == BACKGROUND_LANDSCAPE || thin || main == MAIN_TWISTER))
+        return 0;
+    return 1;
+}
 
 static void plan_next(void)
 {
@@ -49,10 +70,12 @@ void director_start(unsigned seed, int layers[LAYER_COUNT])
     s.paused = paused;
     s.last_layer = -1;
     s.since_tear = 100;
-    layers[LAYER_BACKGROUND] = rng_next(&s.rng) >> 16 & 1;
-    layers[LAYER_MAIN] = rng_next(&s.rng) >> 16 & 1;
-    layers[LAYER_TEXT] = 0;
+    layers[LAYER_TEXT] = (rng_next(&s.rng) >> 8) % TEXTS;
     layers[LAYER_SCOPE] = layers[LAYER_SHIFTER] = -1;
+    do {
+        layers[LAYER_BACKGROUND] = (rng_next(&s.rng) >> 8) % BACKGROUNDS;
+        layers[LAYER_MAIN] = (rng_next(&s.rng) >> 8) % MAINS;
+    } while (!director_fits(layers));
     plan_next();
     director_restart_phrase();
 }
@@ -68,6 +91,17 @@ void director_go(void)
     s.now = 1;
 }
 
+static int allowed(const int layers[LAYER_COUNT], int option)
+{
+    int next[LAYER_COUNT];
+
+    if (options[option].layer == s.last_layer)
+        return 0;
+    memcpy(next, layers, sizeof next);
+    next[options[option].layer] = options[option].effect;
+    return director_fits(next);
+}
+
 /* A random option for another layer than last time. What has not been seen for long
 ** gets more likely, so nothing is left out. */
 static void choose(const int layers[LAYER_COUNT], Decision *out)
@@ -78,8 +112,7 @@ static void choose(const int layers[LAYER_COUNT], Decision *out)
     for (i = 0; i < OPTIONS; i++) {
         int shown = layers[options[i].layer] == options[i].effect;
         s.age[i] = shown ? 0 : s.age[i] + 1;
-        weight[i] = shown || options[i].layer == s.last_layer
-                  ? 0 : options[i].weight * s.age[i];
+        weight[i] = shown || !allowed(layers, i) ? 0 : options[i].weight * s.age[i];
         total += weight[i];
     }
     at = rng_range(&s.rng, 0, total);

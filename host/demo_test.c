@@ -101,7 +101,8 @@ typedef struct {
 typedef struct {
     Change change[MAX_CHANGES];
     int changes;
-    int used[LAYER_COUNT][3];  /* effect + 1 */
+    int used[LAYER_COUNT][MOST_EFFECTS + 1]; /* effect + 1 */
+    int bad_pairs;
     float shown[LAYER_COUNT];  /* seconds with an effect in the layer */
     double show_from, quiet_from, seconds, draw_ms, mixed_ms_average;
     int held, frames, mixed, held_by[4];
@@ -150,7 +151,7 @@ static void run(const Source *src, const char *title, double seconds, double fps
     static Framebuffer fb;
     static Audio audio;
     static BeatClock clock;
-    int layers[LAYER_COUNT], scene = -1, i, dirty = 0;
+    int layers[LAYER_COUNT], now[LAYER_COUNT], scene = -1, i, dirty = 0;
     double t = 0, dt = 1 / fps, mixed_ms = 0, last_save = 0, start;
 
     memset(r, 0, sizeof *r);
@@ -195,6 +196,9 @@ static void run(const Source *src, const char *title, double seconds, double fps
             if (scene == SCENE_QUIET)
                 r->quiet_from = t;
         }
+        for (i = 0; i < LAYER_COUNT; i++)
+            now[i] = demo_layer(i);
+        r->bad_pairs += scene == SCENE_SHOW && !director_fits(now);
         if (scene != SCENE_BOOT)
             for (i = 0; i < LAYER_COUNT; i++) {
                 r->used[i][demo_layer(i) + 1] = 1;
@@ -257,6 +261,7 @@ static void report(const Result *r, const char *name)
         printf("   held: %d with raster bars, %d with plasma, %d without the show\n",
                r->held_by[1], r->held_by[2], r->held_by[3]);
     check(!r->changes || shortest > MIN_CHANGE_GAP - 0.1, name, "changes too quickly");
+    check(!r->bad_pairs, name, "effects that do not fit together");
     check(r->flashes.most <= 6, name, "more than three large flashes in a second");
 }
 
@@ -270,11 +275,67 @@ static int same_order(const Result *a, const Result *b)
     return n > 0;
 }
 
-static void check_all_used(const Result *r, const char *name)
+static void print_used(const Result *r)
 {
-    check(r->used[0][1] && r->used[0][2] && r->used[1][1] && r->used[1][2] && r->used[2][1]
-          && r->used[LAYER_SCOPE][1] && r->used[LAYER_SHIFTER][1], name,
-          "some effects were never shown");
+    static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
+        { "raster", "plasma", "landscape" },
+        { "chain", "starfield", "vector", "sphere", "twister" },
+        { "sine", "dycp" }, { "scope" }, { "shifter" }
+    };
+    int i, k;
+    printf("   shown:");
+    for (i = 0; i < LAYER_COUNT; i++)
+        for (k = 0; k < MOST_EFFECTS; k++)
+            if (r->used[i][k + 1])
+                printf(" %s", names[i][k]);
+    printf("\n");
+}
+
+/* The director alone, for many titles of three minutes each. */
+static void test_director(void)
+{
+    static BeatClock clock;
+    static Audio audio;
+    int shown[LAYER_COUNT][MOST_EFFECTS + 1] = {{0}}, all[LAYER_COUNT] = {
+        BACKGROUNDS, MAINS, TEXTS, 1, 1
+    };
+    int title, n, i, k, changes = 0, bad = 0, wrong = 0;
+
+    audio.energy = 0.6f;
+    clock.locked = 1;
+    for (title = 1; title <= 100; title++) {
+        int layers[LAYER_COUNT];
+        Decision d;
+        director_start(title * 7919u, layers);
+        clock.count = 0;
+        for (n = 1; n <= 50 * 180; n++) {
+            clock.beat = n % 25 == 0;
+            clock.count += clock.beat;
+            director_update(0.02f, &audio, &clock, layers, &d);
+            if (d.change) {
+                wrong += layers[d.layer] == d.effect;
+                layers[d.layer] = d.effect;
+                changes++;
+            }
+            bad += !director_fits(layers);
+            for (i = 0; i < LAYER_COUNT; i++)
+                shown[i][layers[i] + 1]++;
+        }
+    }
+    printf("director: %d changes in 100 songs; share of the time:", changes);
+    for (i = 0; i < LAYER_COUNT; i++) {
+        printf(" [");
+        for (k = 0; k <= all[i]; k++) {
+            int percent = (int)(shown[i][k] / (100 * 50 * 1.8));
+            printf(k ? " %d" : "none %d,", percent);
+            check(k == 0 || percent >= 5, "director", "an effect is hardly ever shown");
+        }
+        printf("]");
+    }
+    printf("\n");
+    check(!bad, "director", "it combines effects that do not fit");
+    check(!wrong, "director", "a change that changes nothing");
+    check(changes > 1000, "director", "too few changes");
 }
 
 static int track(const char *path)
@@ -299,8 +360,7 @@ static int track(const char *path)
     source_close(&src);
     title[13] = 0;
     report(&a, title);
-    if (a.seconds > 180)
-        check_all_used(&a, title);
+    print_used(&a);
     return failures != 0;
 }
 
@@ -353,6 +413,43 @@ static void test_no_beat(void)
 }
 
 /* A kick that stops, then comes back: the quiet screen comes and goes. */
+/* The worst case for flicker: both traces of the oscilloscope full of loud noise. */
+static void test_noisy_scope(void)
+{
+    static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
+    static Framebuffer fb;
+    static Flashes seen;
+    static BeatClock clock;
+    static Audio audio;
+    Source src;
+    int background, n;
+
+    source_init(&src, SIG_NOISE);
+    for (background = 0; background < 2; background++) {
+        memset(&seen, 0, sizeof seen);
+        audio_reset(&audio);
+        beatclock_reset(&clock);
+        demo_init();
+        demo_change_now();
+        demo_set_layer(LAYER_BACKGROUND, background);
+        demo_set_layer(LAYER_MAIN, MAIN_STARFIELD);
+        demo_set_layer(LAYER_SCOPE, 0);
+        for (n = 1; n <= 50 * 20; n++) {
+            source_fill(&src, n * 0.02, wave, 2, spectrum, 2);
+            audio_update(&audio, spectrum, wave, 2, src.rate, 0.02f);
+            beatclock_update(&clock, &audio, 0.02f);
+            demo_update(0.02f, &audio, &clock);
+            demo_draw(&fb);
+            watch(&seen, &fb, n * 0.02);
+        }
+        printf("noisy scope, background %d: at most %d large changes a second, "
+               "%d of 1000 pictures held\n", background, seen.most, demo_pictures_held());
+        check(seen.most <= 6, "noisy scope", "more than three large flashes in a second");
+        check(demo_pictures_held() < 20, "noisy scope", "the flash guard makes it stutter");
+    }
+    source_close(&src);
+}
+
 static void test_silence(void)
 {
     static Result a;
@@ -418,8 +515,10 @@ int main(int argc, char **argv)
     if (wav)
         return track(wav);
     test_guard();
+    test_director();
     test_beat();
     test_no_beat();
+    test_noisy_scope();
     test_silence();
     printf(failures ? "%d check(s) FAILED\n" : "demo_test OK\n", failures);
     return failures != 0;

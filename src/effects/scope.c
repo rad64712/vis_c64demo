@@ -46,13 +46,17 @@ static void draw_trace(Framebuffer *fb, const unsigned char *data, int center, i
     }
 }
 
+/* Loud noise fills the whole height of a trace and flickers, so the traces must cover
+** only a part of the screen. */
+#define HALF 26
+
 static void draw(Framebuffer *fb)
 {
     if (channels < 2) {
-        draw_trace(fb, wave[0], SCREEN_H / 2, SCREEN_H / 2 - 4, C64_LIGHT_GREEN);
+        draw_trace(fb, wave[0], SCREEN_H / 2, 2 * HALF, C64_LIGHT_GREEN);
     } else {
-        draw_trace(fb, wave[0], SCREEN_H / 4, SCREEN_H / 4 - 4, C64_LIGHT_GREEN);
-        draw_trace(fb, wave[1], SCREEN_H * 3 / 4, SCREEN_H / 4 - 4, C64_YELLOW);
+        draw_trace(fb, wave[0], SCREEN_H / 4, HALF, C64_LIGHT_GREEN);
+        draw_trace(fb, wave[1], SCREEN_H * 3 / 4, HALF, C64_YELLOW);
     }
 }
 

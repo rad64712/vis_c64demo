@@ -25,6 +25,11 @@ void scroller_set_text(const char *text)
     s.position = START;
 }
 
+const char *scroller_text(void)
+{
+    return s.text;
+}
+
 static void init(unsigned seed)
 {
     s.position = START;
