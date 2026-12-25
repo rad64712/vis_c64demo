@@ -279,7 +279,7 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire" },
-        { "chain", "starfield", "vector", "sphere", "twister" },
+        { "chain", "starfield", "vector", "sphere", "twister", "kefrens" },
         { "sine", "dycp" }, { "scope" }, { "shifter" }
     };
     int i, k;
@@ -527,7 +527,8 @@ static void test_no_beat(void)
     check(a.changes >= 4 && !wrong, "noise", "changes are not 15 to 20 s apart");
 }
 
-/* Each background alone, with the signals that make it move and flash the most. */
+/* Each background alone, and the Kefrens bars, whose stripes move across half of the
+** screen, with the signals that make them move and flash the most. */
 static void test_backgrounds(int first, int last)
 {
     static const struct { const char *name; int signal; double bpm; } cases[] = {
@@ -539,7 +540,7 @@ static void test_backgrounds(int first, int last)
     static Flashes seen;
     static BeatClock clock;
     static Audio audio;
-    int background, k, n, seed;
+    int picture, k, n, seed;
 
     for (k = first; k <= last; k++) {
         Source src;
@@ -547,8 +548,11 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (background = 0; background < BACKGROUNDS; background++) {
-            int held = 0, most = 0;
+        for (picture = 0; picture < BACKGROUNDS + 2; picture++) {
+            /* The last two: Kefrens bars over raster bars and over the tunnel. */
+            int bars = picture >= BACKGROUNDS, held = 0, most = 0;
+            int background = !bars ? picture
+                           : picture == BACKGROUNDS ? BACKGROUND_RASTER : BACKGROUND_TUNNEL;
             for (seed = 0; seed < 2; seed++) {
                 memset(&seen, 0, sizeof seen);
                 audio_reset(&audio);
@@ -557,7 +561,7 @@ static void test_backgrounds(int first, int last)
                 demo_start(seed ? "FLASHING" : "OPERATION LIBERTY BELL");
                 demo_change_now();
                 demo_set_layer(LAYER_BACKGROUND, background);
-                demo_set_layer(LAYER_MAIN, -1);
+                demo_set_layer(LAYER_MAIN, bars ? MAIN_KEFRENS : -1);
                 demo_set_layer(LAYER_TEXT, -1);
                 for (n = 1; n <= 500; n++) {
                     source_fill(&src, n * 0.02, wave, 2, spectrum, 2);
@@ -571,8 +575,8 @@ static void test_backgrounds(int first, int last)
                 most = max(most, seen.most);
             }
             printf(" %d/%d", most, held);
-            check(most <= 6, "background", "more than three large flashes in a second");
-            check(held <= 10, "background", "the flash guard makes it stutter");
+            check(most <= 6, bars ? "Kefrens bars" : "background", "more than three large flashes in a second");
+            check(held <= 10, bars ? "Kefrens bars" : "background", "the flash guard makes it stutter");
         }
         printf("\n");
         source_close(&src);

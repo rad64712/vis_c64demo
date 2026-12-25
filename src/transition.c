@@ -40,7 +40,8 @@ static void mosaic(Framebuffer *out, const Framebuffer *from, const Framebuffer 
         }
 }
 
-/* A raster bar runs down the whole picture and leaves the new one behind. */
+/* A raster bar runs down the whole picture and leaves the new one behind. It skips the
+** outermost lines: in a large window their color fills all the space above and below. */
 static void wipe(Framebuffer *out, const Framebuffer *from, const Framebuffer *to,
                  float part, unsigned seed)
 {
@@ -49,7 +50,9 @@ static void wipe(Framebuffer *out, const Framebuffer *from, const Framebuffer *t
 
     for (y = 0; y < FB_H; y++) {
         int at = y - bar;
-        if (at < 0) {
+        if (y == 0 || y == FB_H - 1) {
+            copy_line(out, at < BAR_H / 2 ? to : from, y);
+        } else if (at < 0) {
             copy_line(out, to, y);
         } else if (at >= BAR_H) {
             copy_line(out, from, y);

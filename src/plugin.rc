@@ -3,7 +3,7 @@
 
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_SETTINGS DIALOGEX 0, 0, 268, 232
+IDD_SETTINGS DIALOGEX 0, 0, 268, 236
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "C64 Demo Settings"
 FONT 8, "MS Shell Dlg"
@@ -18,32 +18,33 @@ BEGIN
     AUTOCHECKBOX    "&Checkerboard floor", IDC_BACKGROUND+6, 15, 89, 108, 10
     AUTOCHECKBOX    "&Fire", IDC_BACKGROUND+7, 15, 101, 108, 10
 
-    GROUPBOX        "Main effects", IDC_STATIC, 137, 5, 124, 80
+    GROUPBOX        "Main effects", IDC_STATIC, 137, 5, 124, 92
     AUTOCHECKBOX    "&Sprite chain", IDC_MAIN+0, 145, 17, 108, 10, WS_GROUP
     AUTOCHECKBOX    "St&arfield", IDC_MAIN+1, 145, 29, 108, 10
     AUTOCHECKBOX    "&Vector shapes", IDC_MAIN+2, 145, 41, 108, 10
     AUTOCHECKBOX    "&Dot sphere", IDC_MAIN+3, 145, 53, 108, 10
     AUTOCHECKBOX    "T&wister", IDC_MAIN+4, 145, 65, 108, 10
+    AUTOCHECKBOX    "Kefrens bars", IDC_MAIN+5, 145, 77, 108, 10
 
-    GROUPBOX        "On top of them", IDC_STATIC, 137, 89, 124, 68
-    AUTOCHECKBOX    "S&ine scroller", IDC_TEXT+0, 145, 101, 108, 10, WS_GROUP
-    AUTOCHECKBOX    "Wav&e scroller", IDC_TEXT+1, 145, 113, 108, 10
-    AUTOCHECKBOX    "Oscilloscope", IDC_SCOPE, 145, 125, 108, 10
-    AUTOCHECKBOX    "Line &bending", IDC_SHIFTER, 145, 137, 108, 10
+    GROUPBOX        "On top of them", IDC_STATIC, 137, 101, 124, 68
+    AUTOCHECKBOX    "S&ine scroller", IDC_TEXT+0, 145, 113, 108, 10, WS_GROUP
+    AUTOCHECKBOX    "Wav&e scroller", IDC_TEXT+1, 145, 125, 108, 10
+    AUTOCHECKBOX    "Oscilloscope", IDC_SCOPE, 145, 137, 108, 10
+    AUTOCHECKBOX    "Line &bending", IDC_SHIFTER, 145, 149, 108, 10
 
     LTEXT           "Check at least one background.", IDC_NEEDS_BACKGROUND, 9, 129, 124, 10,
                     NOT WS_VISIBLE
 
-    AUTOCHECKBOX    "Boot scree&n for each new track", IDC_BOOT_SCREEN, 9, 146, 124, 10, WS_GROUP
-    AUTOCHECKBOX    "Alwa&ys on top", IDC_ON_TOP, 9, 158, 124, 10
-    AUTOCHECKBOX    "Re&member window position and size", IDC_KEEP_WINDOW, 9, 170, 160, 10
+    AUTOCHECKBOX    "Boot scree&n for each new track", IDC_BOOT_SCREEN, 9, 150, 124, 10, WS_GROUP
+    AUTOCHECKBOX    "Alwa&ys on top", IDC_ON_TOP, 9, 162, 124, 10
+    AUTOCHECKBOX    "Re&member window position and size", IDC_KEEP_WINDOW, 9, 174, 160, 10
 
     LTEXT           "Large flashes are limited to three a second, but the demo is still full of moving colors. Please don't use it if you are sensitive to flashing light.",
-                    IDC_STATIC, 9, 187, 250, 18
+                    IDC_STATIC, 9, 191, 250, 18
 
-    PUSHBUTTON      "Abo&ut...", IDC_ABOUT, 7, 211, 50, 14, WS_GROUP
-    DEFPUSHBUTTON   "OK", IDOK, 157, 211, 50, 14
-    PUSHBUTTON      "Cancel", IDCANCEL, 211, 211, 50, 14
+    PUSHBUTTON      "Abo&ut...", IDC_ABOUT, 7, 215, 50, 14, WS_GROUP
+    DEFPUSHBUTTON   "OK", IDOK, 157, 215, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 211, 215, 50, 14
 END
 
 /* What Windows shows in the properties of the file. */

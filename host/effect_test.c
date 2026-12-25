@@ -9,6 +9,7 @@
 #include "shifter.h"
 #include "sprite.h"
 #include "title.h"
+#include "transition.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -196,6 +197,51 @@ static void test_floor(void)
     }
     check(!wrong, "checkerboard", "a line has more than two colors");
     check(tiled > 20 * 60, "checkerboard", "hardly any tiles");
+}
+
+/* As in multicolor mode: double-wide pixels, and on each line three colors besides the
+** background. The trails must never end before the bottom. */
+static void test_kefrens(void)
+{
+    static Framebuffer fb;
+    Audio a = make_audio(0, 100);
+    int seed, n, x, y, narrow = 0, wrong = 0, ended = 0, covered = 0, pictures = 0;
+
+    for (seed = 1; seed <= 20; seed++) {
+        fx_kefrens.init(seed);
+        for (n = 1; n <= 500; n++) {
+            a.bass = n / 100 % 2 ? 1.0f : 0.0f;
+            a.beat = beat_at(n, 50);
+            fx_kefrens.update(0.02f, &a);
+            if (n % 7)
+                continue;
+            fb_set_colors(&fb, C64_BLACK, C64_BLACK); /* no color of the ribbon */
+            fb_clear(&fb);
+            fx_kefrens.draw(&fb);
+            pictures++;
+            for (y = 0; y < SCREEN_H; y++) {
+                const unsigned char *p = &fb.px[SCREEN_Y + y][SCREEN_X];
+                unsigned seen = 1u << fb.background[SCREEN_Y + y];
+                int colors = 0;
+                for (x = 0; x < SCREEN_W; x++) {
+                    int behind = p[x] == fb.background[SCREEN_Y + y];
+                    seen |= 1u << p[x];
+                    narrow += x % 2 && p[x] != p[x - 1];
+                    covered += !behind;
+                    if (y && behind)
+                        ended += p[x - FB_W] != fb.background[SCREEN_Y + y - 1];
+                }
+                for (; seen; seen &= seen - 1)
+                    colors++;
+                wrong += colors > 4;
+            }
+        }
+    }
+    printf("Kefrens bars  cover %d%% of the screen, %d lines with more than four colors\n",
+           (int)(covered * 100.0 / pictures / (SCREEN_W * SCREEN_H)), wrong);
+    check(!wrong, "Kefrens bars", "a line has more than four colors");
+    check(!narrow, "Kefrens bars", "a pixel is not double-wide");
+    check(!ended, "Kefrens bars", "a trail ends above the bottom");
 }
 
 /* The wall of letters must work with any title. */
@@ -546,6 +592,32 @@ static void test_shifter(void)
     check(reach == 7, "wave", "it must reach 7 pixels, the most the VIC-II can scroll");
 }
 
+/* In a large window, the outermost lines fill all the space above and below the picture,
+** so there a transition may show only the old and the new color. */
+static void test_transitions(void)
+{
+    static Framebuffer from, to, fb;
+    int kind, seed, n, k, wrong = 0;
+
+    fb_set_colors(&from, C64_BLACK, C64_BLACK);
+    fb_clear(&from);
+    fb_set_colors(&to, C64_BLUE, C64_BLUE);
+    fb_clear(&to);
+    for (kind = 0; kind < TRANSITION_COUNT; kind++)
+        for (seed = 1; seed <= 10; seed++)
+            for (n = 0; n <= 100; n++) {
+                transition_mix(&fb, &from, &to, kind, n / 100.0f, seed);
+                fb_cover_border(&fb);
+                for (k = 0; k < 2; k++) {
+                    int color = fb.px[k * (FB_H - 1)][0];
+                    wrong += color != C64_BLACK && color != C64_BLUE;
+                    wrong += n == 0 && color != C64_BLACK;
+                    wrong += n == 100 && color != C64_BLUE;
+                }
+            }
+    check(!wrong, "transitions", "another color fills the space around the picture");
+}
+
 static void run_demo(Audio *a, BeatClock *clock, const char *title, float seconds)
 {
     int n;
@@ -686,6 +758,7 @@ int main(int argc, char **argv)
     test_common(&fx_vector, "vector");
     test_common(&fx_sphere, "sphere");
     test_common(&fx_twister, "twister");
+    test_common(&fx_kefrens, "kefrens");
     test_common(&fx_landscape, "landscape");
     test_common(&fx_dycp, "dycp");
     test_common(&fx_rotozoom, "rotozoom");
@@ -697,6 +770,7 @@ int main(int argc, char **argv)
     test_raster();
     test_cells();
     test_floor();
+    test_kefrens();
     test_rotozoom();
     test_bitmaps();
     test_morph();
@@ -707,6 +781,7 @@ int main(int argc, char **argv)
     test_titles();
     test_screens();
     test_shifter();
+    test_transitions();
     test_demo();
     save_pairs();
     save_font();

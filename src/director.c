@@ -11,7 +11,7 @@ static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 3 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
-    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, -1, 1 },
+    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 3 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
@@ -41,14 +41,15 @@ static int is_allowed(int layer, int effect)
 #define BIT(effect) (1 << ((effect) + 1))
 #define NONE BIT(-1)
 #define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER))
+#define RIBBON BIT(MAIN_KEFRENS) /* covers the lower part of the screen */
 #define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
 static const int fitting[BACKGROUNDS] = {
-    SOLID | BIT(MAIN_STARFIELD) | THIN,  /* raster bars */
-    SOLID | BIT(MAIN_STARFIELD),         /* plasma */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD), /* plasma */
     SOLID | NONE,                        /* landscape: has lines of its own */
     SOLID | NONE,                        /* rotozoomer */
-    SOLID | BIT(MAIN_STARFIELD) | NONE,  /* tunnel */
-    SOLID | NONE,                        /* kaleidoscope */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
+    SOLID | RIBBON | NONE,               /* kaleidoscope */
     SOLID | THIN | NONE,                 /* checkerboard floor */
     BIT(MAIN_CHAIN) | THIN | NONE        /* fire */
 };
