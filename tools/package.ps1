@@ -48,6 +48,9 @@ Invoke-Checks (1..4 | ForEach-Object { "demo_test --part $_" })
 Invoke-Checks 'config_test'
 Invoke-Checks 'host --signal silence --frames 40',
     'host --signal quiet --frames 40',
+    'host --signal kick --frames 40 --says 2,48000', # what in_mp4 makes Winamp say
+    'host --signal kick --frames 40 --says 1,44100',
+    'host --signal kick --frames 40 --says 1000,2',
     'host --signal kick --title Package --frames 300 --pause 200@4500'
 
 $stage = "$build\package"

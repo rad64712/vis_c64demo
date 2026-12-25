@@ -8,6 +8,7 @@
 #define SILENCE 1.0f       /* average sample value, out of 128 */
 #define MIN_BEAT_GAP 0.25f /* seconds, so at most 240 BPM */
 #define WARM_UP 0.4f       /* seconds before the averages mean anything */
+#define MOST_CHANNELS 8    /* a larger number must be a sample rate */
 
 /* How far an exponential average moves in dt seconds. */
 static float blend(float dt, float seconds)
@@ -133,6 +134,19 @@ static void detect_beat(Audio *a, float bass, float dt)
         a->onset_peak -= a->onset_peak * blend(dt, 4.0f);
 }
 
+/* The sample rate in Hz, from two values that Winamp takes from the input plugin without
+** checking them. in_mp4 2.1 for M4A files mixes the two up: 2 Hz and 48000 channels. */
+static int true_rate(int rate, int channels)
+{
+    if (channels > MOST_CHANNELS && rate <= MOST_CHANNELS)
+        rate = channels;
+    if (rate < 8)
+        return 44100; /* not set, or nonsense */
+    if (rate < 1000)
+        rate *= 1000; /* kHz */
+    return rate < 192000 ? rate : 192000;
+}
+
 void audio_reset(Audio *a)
 {
     memset(a, 0, sizeof *a);
@@ -143,13 +157,12 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
                   int channels, int rate, float dt)
 {
     float s[AUDIO_BINS], hz, sum = 0;
-    int stereo = channels > 1, i, ch, low, mid, treble;
+    /* With the two mixed up, the rate holds the number of channels. */
+    int stereo = (channels > MOST_CHANNELS && rate > 0 ? rate : channels) > 1;
+    int i, ch, low, mid, treble;
     float bass, energy;
 
-    if (rate < 1000)
-        rate = rate > 0 ? rate * 1000 : 44100; /* kHz, or not set */
-    if (rate > 192000)
-        rate = 192000;
+    rate = true_rate(rate, channels);
     if (dt < 0.001f)
         dt = 0.001f;
     if (dt > 0.25f)
@@ -166,6 +179,8 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
     hz = rate * 0.5f / AUDIO_BINS;
     low = (int)(BASS_HZ / hz + 0.5f);
     mid = (int)(MID_HZ / hz);
+    if (mid >= AUDIO_BINS) /* below 5 kHz the spectrum ends earlier */
+        mid = AUDIO_BINS - 1;
     if (mid <= low)
         mid = low + 1;
     treble = (int)(TREBLE_HZ / hz);

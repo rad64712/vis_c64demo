@@ -13,6 +13,7 @@
 
 #define MAX_SAVES 64
 #define HANG_MS 5000
+#define MAX_PLACES 32 /* threads to try */
 #define UNPAINTED 0x00FF00FFu /* fills the capture; must not survive painting */
 
 enum { EXIT_CHECK = 1, EXIT_USAGE = 2, EXIT_CRASH = 3, EXIT_HANG = 4 };
@@ -25,6 +26,7 @@ static struct {
     int pause_at, pause_ms;   /* stop calling Render for a while */
     char *title, *next_title; /* what the stand-in for Winamp answers */
     int mute;                 /* it does not answer at all */
+    int says, said_rate, said_channels; /* what the module is told, right or wrong */
 } opt;
 
 static HMODULE dll;
@@ -32,11 +34,17 @@ static winampVisModule *mod;
 static volatile LONG heartbeat;
 static volatile LONG failures;
 static int cycle;             /* written only while no vis thread runs */
+static int cycles_played;     /* vis thread only */
 static int parent_got_key;    /* main thread only */
 static int frames_saved;
 static LARGE_INTEGER play_start; /* when the current cycle began to play */
 
 static Source source;
+
+typedef struct {
+    HANDLE known, found; /* events */
+    int covered;
+} ThreadPlace;
 
 static void fail(const char *what)
 {
@@ -376,7 +384,37 @@ static int hold_music(HWND hwnd)
     return 1;
 }
 
+/* Is there memory right behind this thread's stack? Then reading past the end of an array
+** goes unnoticed here, but crashes in a Winamp that has none there. */
+static int stack_is_covered(void)
+{
+    MEMORY_BASIC_INFORMATION info;
+    const void *end = ((NT_TIB *)NtCurrentTeb())->StackBase;
+
+    return VirtualQuery(end, &info, sizeof info) && info.State == MEM_COMMIT
+        && !(info.Protect & (PAGE_NOACCESS | PAGE_GUARD));
+}
+
+static void play(void);
+
+/* Winamp's thread for the plugin. One with a covered stack only keeps its place until
+** another one is found. */
 static unsigned __stdcall vis_thread(void *arg)
+{
+    ThreadPlace *place = arg;
+    int covered = stack_is_covered();
+    HANDLE found = place->found;
+
+    place->covered = covered;
+    SetEvent(place->known); /* place may be gone after this, unless the stack is covered */
+    if (covered)
+        WaitForSingleObject(found, INFINITE);
+    else
+        play();
+    return 0;
+}
+
+static void play(void)
 {
     HWND hwnd = NULL;
     int frame = 0, stopped = 0, i;
@@ -385,13 +423,13 @@ static unsigned __stdcall vis_thread(void *arg)
     double longest = 0;
     LARGE_INTEGER t0, t1, freq;
 
-    (void)arg;
+    cycles_played++;
     if (cycle > 0 && frames > 10)
         frames = 10; /* later cycles only look for leaks */
 
     if (mod->Init(mod) != 0) {
         fail("Init failed");
-        return 0;
+        return;
     }
     EnumThreadWindows(GetCurrentThreadId(), find_plugin_window, (LPARAM)&hwnd);
     if (!hwnd)
@@ -476,7 +514,6 @@ static unsigned __stdcall vis_thread(void *arg)
     mod->Quit(mod);
     if (hwnd && IsWindow(hwnd))
         fail("Quit left the window open");
-    return 0;
 }
 
 /* ---- main thread: stands in for Winamp's main window ---- */
@@ -515,9 +552,41 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+/* Starts the plugin on a thread without memory behind its stack. */
+static HANDLE start_vis_thread(void)
+{
+    HANDLE covered[MAX_PLACES], thread = NULL;
+    ThreadPlace place = {0};
+    int n = 0;
+
+    place.known = CreateEventA(NULL, FALSE, FALSE, NULL);
+    place.found = CreateEventA(NULL, TRUE, FALSE, NULL);
+    while (place.known && place.found && n < MAX_PLACES) {
+        thread = (HANDLE)_beginthreadex(NULL, 0, vis_thread, &place, 0, NULL);
+        if (!thread)
+            break;
+        WaitForSingleObject(place.known, INFINITE);
+        if (!place.covered)
+            break;
+        covered[n++] = thread;
+        thread = NULL;
+    }
+    if (place.found)
+        SetEvent(place.found);
+    while (n > 0) {
+        WaitForSingleObject(covered[--n], INFINITE);
+        CloseHandle(covered[n]);
+    }
+    if (place.known)
+        CloseHandle(place.known);
+    if (place.found)
+        CloseHandle(place.found);
+    return thread;
+}
+
 static void run_cycle(void)
 {
-    HANDLE thread = (HANDLE)_beginthreadex(NULL, 0, vis_thread, NULL, 0, NULL);
+    HANDLE thread = start_vis_thread();
     LONG last = heartbeat;
     DWORD since = GetTickCount();
 
@@ -547,6 +616,7 @@ static int usage(void)
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
         "     [--press KEY@F] [--pause F@MS] [--title TEXT[|TEXT]] [--mute 1]\n"
+        "     [--says RATE,CHANNELS]\n"
         "--wav plays a 16-bit PCM file, mono or stereo, in place of a test signal.\n"
         "Without --frames it runs until the window is closed or the WAV file ends.\n"
         "--press presses a key, given as its Windows key code, after a frame: 120@50\n"
@@ -555,6 +625,8 @@ static int usage(void)
         "does when the music is paused.\n"
         "--title is what Winamp says is playing; the part after | follows halfway.\n"
         "--mute makes Winamp not answer, as when it waits for the plugin to stop.\n"
+        "--says is what Winamp says about the sound. It passes on what input plugins tell\n"
+        "it, and in_mp4 2.1 mixes the two up: 2,48000.\n"
         "--close-at presses Esc after frame F and expects the plugin to stop.\n");
     return EXIT_USAGE;
 }
@@ -608,6 +680,10 @@ static int parse_args(int argc, char **argv)
                 *opt.next_title++ = 0;
         } else if (!strcmp(name, "--mute")) {
             opt.mute = atoi(value);
+        } else if (!strcmp(name, "--says")) {
+            if (sscanf(value, "%d,%d", &opt.said_rate, &opt.said_channels) != 2)
+                return 0;
+            opt.says = 1;
         } else if (!strcmp(name, "--press")) {
             if (sscanf(value, "%d@%d", &opt.press_key, &opt.press_at) != 2)
                 return 0;
@@ -701,8 +777,8 @@ int main(int argc, char **argv)
 
     mod->hwndParent = parent;
     mod->hDllInstance = dll;
-    mod->sRate = source.rate;
-    mod->nCh = opt.channels;
+    mod->sRate = opt.says ? opt.said_rate : source.rate;
+    mod->nCh = opt.says ? opt.said_channels : opt.channels;
 
     for (cycle = 0; cycle < opt.cycles; cycle++) {
         DWORD gdi_now, user_now;
@@ -717,6 +793,8 @@ int main(int argc, char **argv)
             fail("handles leak over Init/Quit cycles");
         }
     }
+    if (cycles_played != opt.cycles)
+        fail("the plugin did not run in every cycle");
     if (opt.close_at >= 0 && !parent_got_key)
         fail("keys are not passed on to Winamp");
 

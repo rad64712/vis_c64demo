@@ -227,6 +227,46 @@ static void test_no_beats(int signal, int scale)
     failures += !ok;
 }
 
+/* Winamp passes on what the input plugin says about the sound, and some say it wrong. Odd
+** values must give the same levels as the right ones. */
+static void test_info(void)
+{
+    static const struct { int rate, channels, true_rate, true_channels; } said[] = {
+        { 2, 48000, 48000, 2 }, { 2, 44100, 44100, 2 }, { 1, 44100, 44100, 1 }, /* in_mp4 */
+        { 1, 22050, 22050, 1 }, { 48, 2, 48000, 2 }, { 44, 1, 44000, 1 },
+        { 2, 48, 48000, 2 }, { 0, 2, 44100, 2 }, { -1, 2, 44100, 2 }, { 1, 1, 44100, 1 },
+        { 1000000, 2, 192000, 2 }, { 2, 1000000, 192000, 2 }
+    };
+    static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
+    Source src;
+    int i, frame, bad = 0;
+
+    source_init(&src, SIG_MIX);
+    source_render(&src, 5.1);
+    for (i = 0; i < (int)(sizeof said / sizeof *said); i++) {
+        Audio odd, right;
+        audio_reset(&odd);
+        audio_reset(&right);
+        for (frame = 1; frame <= 250; frame++) {
+            source_fill(&src, frame * 0.02, wave, 2, spectrum, 2);
+            audio_update(&odd, spectrum, wave, said[i].channels, said[i].rate, 0.02f);
+            audio_update(&right, spectrum, wave, said[i].true_channels, said[i].true_rate,
+                         0.02f);
+            if (memcmp(&odd, &right, sizeof odd))
+                break;
+        }
+        if (frame <= 250) {
+            printf("     %d Hz, %d channels: other levels than with %d Hz, %d channels\n",
+                   said[i].rate, said[i].channels, said[i].true_rate, said[i].true_channels);
+            bad++;
+        }
+    }
+    source_close(&src);
+    printf("%s wrong sample rates and channels: %d of %d not understood\n",
+           bad ? "FAIL" : "ok  ", bad, i);
+    failures += bad;
+}
+
 static const double tempos[] = { 80, 100, 120, 140, 170 };
 
 static void clock_suite(void)
@@ -265,6 +305,8 @@ static int suite(int only_scale, int part)
         test_no_beats(SIG_SINE, scale);
         test_no_beats(SIG_NOISE, scale);
     }
+    if (part != 2)
+        test_info();
     if (part != 1)
         clock_suite();
     printf(failures ? "%d check(s) FAILED\n" : "audio_test OK\n", failures);

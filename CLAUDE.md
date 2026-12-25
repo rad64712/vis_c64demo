@@ -44,6 +44,8 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
   beats from it. The waveform is exact, and the same for every file type.
 - While paused or stopped, Winamp does not call Render but leaves the window open. A
   timer in the window then draws the demo without sound.
+- `sRate` and `nCh` come unchecked from the input plugin. `in_mp4` 2.1 (M4A files) swaps them:
+  2 Hz, 48000 channels. Never use them without a check; `host --says` tests odd values.
 - Bass resolution is poor. Use energy and beat detection, not precise pitch analysis.
 
 ## Architecture
