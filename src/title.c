@@ -1,5 +1,6 @@
 #include "title.h"
 #include "winamp_ipc.h"
+#include <wchar.h>
 
 #define TIMEOUT_MS 50
 
@@ -52,6 +53,35 @@ void title_clean(const wchar_t *in, char out[TITLE_SIZE])
     out[n] = 0;
 }
 
+static int is_readable(const char *text)
+{
+    for (; *text; text++)
+        if ((*text >= 'A' && *text <= 'Z') || (*text >= '0' && *text <= '9'))
+            return 1;
+    return 0;
+}
+
+void title_choose(const wchar_t *title, const wchar_t *file, char out[TITLE_SIZE])
+{
+    wchar_t name[MAX_PATH];
+    const wchar_t *p, *start = file;
+    wchar_t *dot;
+
+    title_clean(title, out);
+    if (is_readable(out))
+        return;
+    for (p = file; *p; p++)
+        if (*p == '\\' || *p == '/')
+            start = p + 1;
+    lstrcpynW(name, start, MAX_PATH);
+    dot = wcsrchr(name, '.');
+    if (dot)
+        *dot = 0;
+    title_clean(name, out);
+    if (!is_readable(out))
+        out[0] = 0;
+}
+
 static int ask(HWND winamp, WPARAM param, LPARAM what, DWORD_PTR *result)
 {
     return SendMessageTimeoutA(winamp, WM_WA_IPC, param, what, SMTO_ABORTIFHUNG,
@@ -72,8 +102,8 @@ static int copy_string(const char *from, char *to, int size)
 
 int title_get(HWND winamp, char out[TITLE_SIZE])
 {
-    char raw[TITLE_SIZE];
-    wchar_t wide[TITLE_SIZE];
+    char raw[MAX_PATH];
+    wchar_t title[MAX_PATH], file[MAX_PATH] = {0};
     DWORD_PTR index = 0, text = 0;
 
     if (!ask(winamp, 0, IPC_GETLISTPOS, &index)
@@ -81,8 +111,16 @@ int title_get(HWND winamp, char out[TITLE_SIZE])
         || text < 0x10000 /* NULL, or 1 for "not supported" */
         || !copy_string((const char *)text, raw, TITLE_SIZE) || !raw[0])
         return 0;
-    if (!MultiByteToWideChar(CP_ACP, 0, raw, -1, wide, TITLE_SIZE))
+    if (!MultiByteToWideChar(CP_ACP, 0, raw, -1, title, MAX_PATH))
         return 0;
-    title_clean(wide, out);
+    title_clean(title, out);
+    if (is_readable(out))
+        return 1;
+    /* Without a file name, it is as if that had no letters. */
+    if (ask(winamp, index, IPC_GETPLAYLISTFILE, &text) && text >= 0x10000
+        && copy_string((const char *)text, raw, MAX_PATH)
+        && !MultiByteToWideChar(CP_ACP, 0, raw, -1, file, MAX_PATH))
+        file[0] = 0;
+    title_choose(title, file, out);
     return 1;
 }

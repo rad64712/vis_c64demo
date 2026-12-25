@@ -18,6 +18,8 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_MAIN, MAIN_SPHERE, L"DotSphere" },
     { LAYER_MAIN, MAIN_TWISTER, L"Twister" },
     { LAYER_MAIN, MAIN_KEFRENS, L"KefrensBars" },
+    { LAYER_MAIN, MAIN_BORDER, L"BorderSprites" },
+    { LAYER_MAIN, MAIN_BLINDS, L"RubberBlinds" },
     { LAYER_TEXT, TEXT_SINE, L"SineScroller" },
     { LAYER_TEXT, TEXT_DYCP, L"WaveScroller" },
     { LAYER_SCOPE, 0, L"Oscilloscope" },

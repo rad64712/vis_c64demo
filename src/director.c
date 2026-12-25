@@ -11,7 +11,8 @@ static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 3 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
-    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, -1, 1 },
+    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
+    { LAYER_MAIN, MAIN_BLINDS, 4 }, { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 3 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
@@ -40,18 +41,18 @@ static int is_allowed(int layer, int effect)
 /* Which main effects go in front of each background, as bits. NONE: it may stand alone. */
 #define BIT(effect) (1 << ((effect) + 1))
 #define NONE BIT(-1)
-#define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER))
+#define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER) | BIT(MAIN_BORDER))
 #define RIBBON BIT(MAIN_KEFRENS) /* covers the lower part of the screen */
 #define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
 static const int fitting[BACKGROUNDS] = {
-    SOLID | RIBBON | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
+    SOLID | RIBBON | BIT(MAIN_BLINDS) | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
     SOLID | RIBBON | BIT(MAIN_STARFIELD), /* plasma */
-    SOLID | NONE,                        /* landscape: has lines of its own */
+    SOLID | BIT(MAIN_BLINDS) | NONE,     /* landscape: has lines of its own */
     SOLID | NONE,                        /* rotozoomer */
     SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
     SOLID | RIBBON | NONE,               /* kaleidoscope */
-    SOLID | THIN | NONE,                 /* checkerboard floor */
-    BIT(MAIN_CHAIN) | THIN | NONE        /* fire */
+    SOLID | BIT(MAIN_BLINDS) | THIN | NONE, /* checkerboard floor */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_BLINDS) | THIN | NONE /* fire */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])
@@ -73,6 +74,9 @@ int director_fits(const int layers[LAYER_COUNT])
     ** it, each background may stand alone, or some effects could never be reached. */
     if (!(fitting[background] & BIT(main))
         && !(main < 0 && !is_allowed(LAYER_MAIN, MAIN_CHAIN)))
+        return 0;
+    /* Line bending moves the screen but not the border, so it would cut these in two. */
+    if (main == MAIN_BORDER && layers[LAYER_SHIFTER] >= 0)
         return 0;
     /* The oscilloscope needs a simple picture. */
     return layers[LAYER_SCOPE] < 0
@@ -146,6 +150,10 @@ static int allowed(const int layers[LAYER_COUNT], int option)
 
     if (options[option].layer == s.last_layer
         || !is_allowed(options[option].layer, options[option].effect))
+        return 0;
+    /* The rotozoomer hides the text, so nobody would see that it changes. */
+    if (options[option].layer == LAYER_TEXT
+        && layers[LAYER_BACKGROUND] == BACKGROUND_ROTOZOOM)
         return 0;
     memcpy(next, layers, sizeof next);
     next[options[option].layer] = options[option].effect;

@@ -105,7 +105,7 @@ typedef struct {
     int bad_pairs;
     float shown[LAYER_COUNT];  /* seconds with an effect in the layer */
     double show_from, quiet_from, seconds, draw_ms, mixed_ms_average;
-    int held, frames, mixed, held_by[4];
+    int held, frames, mixed, held_by[MOST_EFFECTS + 2];
     Flashes flashes;
 } Result;
 
@@ -131,16 +131,25 @@ static double milliseconds(void)
 }
 
 /* Every picture must follow the C64's rules that can be seen in it. */
-static int border_is_clean(const Framebuffer *fb)
+static int border_is_clean(const Framebuffer *fb, int may_have_sprites)
 {
     int x, y;
-    for (y = 0; y < FB_H; y++)
+    for (y = 0; y < FB_H; y++) {
+        int covered = 0;
         for (x = 0; x < FB_W; x++) {
             int screen = y >= SCREEN_Y && y < SCREEN_Y + SCREEN_H
                       && x >= SCREEN_X && x < SCREEN_X + SCREEN_W;
-            if (fb->px[y][x] > 15 || (!screen && fb->px[y][x] != fb->border[y]))
+            if (fb->px[y][x] > 15)
                 return 0;
+            if (screen || fb->px[y][x] == fb->border[y])
+                continue;
+            covered++;
+            if (x == 0 || x == FB_W - 1 || y == 0 || y == FB_H - 1)
+                return 0; /* cut off at the edge of the picture */
         }
+        if (covered > (may_have_sprites ? 8 * 24 : 0))
+            return 0;
+    }
     return 1;
 }
 
@@ -152,7 +161,7 @@ static void run(const Source *src, const char *title, double seconds, double fps
     static Audio audio;
     static BeatClock clock;
     int layers[LAYER_COUNT], now[LAYER_COUNT], scene = -1, i, dirty = 0;
-    double t = 0, dt = 1 / fps, mixed_ms = 0, last_save = 0, start;
+    double t = 0, dt = 1 / fps, mixed_ms = 0, last_save = 0, start, sprites_until = 0;
 
     memset(r, 0, sizeof *r);
     audio_reset(&audio);
@@ -175,12 +184,15 @@ static void run(const Source *src, const char *title, double seconds, double fps
         r->draw_ms += start;
         r->frames++;
         if (demo_pictures_held() > i)
-            r->held_by[demo_scene() == SCENE_SHOW ? demo_layer(0) + 1 : 3]++;
+            r->held_by[demo_scene() == SCENE_SHOW ? demo_layer(0) + 1 : 0]++;
         if (demo_changing()) {
             mixed_ms += start;
             r->mixed++;
         }
-        dirty += !border_is_clean(&fb);
+        /* Those of an old picture stay visible until the transition ends. */
+        if (demo_scene() == SCENE_SHOW && demo_layer(LAYER_MAIN) == MAIN_BORDER)
+            sprites_until = t + 1.1 + dt;
+        dirty += !border_is_clean(&fb, t < sprites_until);
         watch(&r->flashes, &fb, t);
 
         if (demo_scene() != scene) {
@@ -279,7 +291,7 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire" },
-        { "chain", "starfield", "vector", "sphere", "twister", "kefrens" },
+        { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "blinds" },
         { "sine", "dycp" }, { "scope" }, { "shifter" }
     };
     int i, k;
@@ -299,7 +311,7 @@ static void test_director(void)
     int shown[LAYER_COUNT][MOST_EFFECTS + 1] = {{0}}, all[LAYER_COUNT] = {
         BACKGROUNDS, MAINS, TEXTS, 1, 1
     };
-    int title, n, i, k, changes = 0, bad = 0, wrong = 0;
+    int title, n, i, k, changes = 0, bad = 0, wrong = 0, unseen = 0;
 
     audio.energy = 0.6f;
     clock.locked = 1;
@@ -314,6 +326,7 @@ static void test_director(void)
             director_update(0.02f, &audio, &clock, layers, &d);
             if (d.change) {
                 wrong += layers[d.layer] == d.effect;
+                unseen += d.layer == LAYER_TEXT && layers[0] == BACKGROUND_ROTOZOOM;
                 layers[d.layer] = d.effect;
                 changes++;
             }
@@ -338,6 +351,7 @@ static void test_director(void)
     fflush(stdout);
     check(!bad, "director", "it combines effects that do not fit");
     check(!wrong, "director", "a change that changes nothing");
+    check(!unseen, "director", "the text changes while the rotozoomer hides it");
     check(changes > 1000, "director", "too few changes");
 }
 
@@ -384,7 +398,9 @@ static void test_selections(void)
                 if (d.change)
                     layers[d.layer] = d.effect;
             }
-            missing += seen[LAYER_BACKGROUND] != b || seen[LAYER_TEXT] != allowed[LAYER_TEXT]
+            /* The rotozoomer hides the text. */
+            missing += seen[LAYER_BACKGROUND] != b
+                || (seen[LAYER_TEXT] != allowed[LAYER_TEXT] && b != 1u << BACKGROUND_ROTOZOOM)
                 || seen[LAYER_SHIFTER] != allowed[LAYER_SHIFTER];
             for (k = 0; k < MAINS; k++) {
                 int partners = 0;
@@ -527,8 +543,7 @@ static void test_no_beat(void)
     check(a.changes >= 4 && !wrong, "noise", "changes are not 15 to 20 s apart");
 }
 
-/* Each background alone, and the Kefrens bars, whose stripes move across half of the
-** screen, with the signals that make them move and flash the most. */
+/* Each background alone, then the main effects that cover the most, with the signals that make them move and flash the most. */
 static void test_backgrounds(int first, int last)
 {
     static const struct { const char *name; int signal; double bpm; } cases[] = {
@@ -548,11 +563,15 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (picture = 0; picture < BACKGROUNDS + 2; picture++) {
-            /* The last two: Kefrens bars over raster bars and over the tunnel. */
+        for (picture = 0; picture < BACKGROUNDS + 6; picture++) {
+            /* The last six: Kefrens bars, border sprites and rubber blinds, each over
+            ** raster bars and over the tunnel (blinds: the floor). */
             int bars = picture >= BACKGROUNDS, held = 0, most = 0;
+            static const int mains[3] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_BLINDS };
+            int main = !bars ? -1 : mains[(picture - BACKGROUNDS) / 2];
+            int other = main == MAIN_BLINDS ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
             int background = !bars ? picture
-                           : picture == BACKGROUNDS ? BACKGROUND_RASTER : BACKGROUND_TUNNEL;
+                           : (picture - BACKGROUNDS) % 2 ? other : BACKGROUND_RASTER;
             for (seed = 0; seed < 2; seed++) {
                 memset(&seen, 0, sizeof seen);
                 audio_reset(&audio);
@@ -561,7 +580,7 @@ static void test_backgrounds(int first, int last)
                 demo_start(seed ? "FLASHING" : "OPERATION LIBERTY BELL");
                 demo_change_now();
                 demo_set_layer(LAYER_BACKGROUND, background);
-                demo_set_layer(LAYER_MAIN, bars ? MAIN_KEFRENS : -1);
+                demo_set_layer(LAYER_MAIN, main);
                 demo_set_layer(LAYER_TEXT, -1);
                 for (n = 1; n <= 500; n++) {
                     source_fill(&src, n * 0.02, wave, 2, spectrum, 2);
@@ -575,8 +594,8 @@ static void test_backgrounds(int first, int last)
                 most = max(most, seen.most);
             }
             printf(" %d/%d", most, held);
-            check(most <= 6, bars ? "Kefrens bars" : "background", "more than three large flashes in a second");
-            check(held <= 10, bars ? "Kefrens bars" : "background", "the flash guard makes it stutter");
+            check(most <= 6, bars ? "main effect" : "background", "more than three large flashes in a second");
+            check(held <= 10, bars ? "main effect" : "background", "the flash guard makes it stutter");
         }
         printf("\n");
         source_close(&src);

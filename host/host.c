@@ -25,6 +25,7 @@ static struct {
     int press_key, press_at;
     int pause_at, pause_ms;   /* stop calling Render for a while */
     char *title, *next_title; /* what the stand-in for Winamp answers */
+    char *file;               /* the same for the file name */
     int mute;                 /* it does not answer at all */
     int says, said_rate, said_channels; /* what the module is told, right or wrong */
 } opt;
@@ -122,7 +123,7 @@ static void check_image(const Image *im)
     static signed char px[FB_H][FB_W];
     int scale = max(1, min(im->w / FB_W, im->h / FB_H));
     int left = (im->w - FB_W * scale) / 2, top = (im->h - FB_H * scale) / 2;
-    int bad_color = 0, uneven = 0, bad_margin = 0, bad_border = 0;
+    int bad_color = 0, uneven = 0, bad_margin = 0, bad_border = 0, over = 0;
     int seen[16] = {0}, colors = 0, x, y;
 
     if (left < 0 || top < 0) {
@@ -149,9 +150,15 @@ static void check_image(const Image *im)
         for (x = 0; x < FB_W; x++) {
             if (y < SCREEN_Y || y >= SCREEN_Y + SCREEN_H
                 || x < SCREEN_X || x >= SCREEN_X + SCREEN_W)
-                bad_border += px[y][x] != px[y][0];
+                over += px[y][x] != px[y][0];
             else
                 seen[px[y][x]] = 1;
+            if (x == FB_W - 1) {
+                /* Only the border sprites may be there: 8 on a line, none at the edge. */
+                bad_border += over > 8 * 24 || px[y][0] != px[y][x]
+                    || (over && (y == 0 || y == FB_H - 1));
+                over = 0;
+            }
         }
     if (bad_color)
         fail("colors outside the C64 palette, or unpainted pixels");
@@ -526,6 +533,8 @@ static LRESULT CALLBACK parent_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     if (msg == WM_WA_IPC && lp == IPC_GETPLAYLISTTITLE)
         return (LRESULT)opt.title; /* NULL without --title */
+    if (msg == WM_WA_IPC && lp == IPC_GETPLAYLISTFILE)
+        return (LRESULT)opt.file;
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
@@ -615,7 +624,7 @@ static int usage(void)
         "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix] [--channels 1|2]\n"
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
-        "     [--press KEY@F] [--pause F@MS] [--title TEXT[|TEXT]] [--mute 1]\n"
+        "     [--press KEY@F] [--pause F@MS] [--title TEXT[|TEXT]] [--file PATH] [--mute 1]\n"
         "     [--says RATE,CHANNELS]\n"
         "--wav plays a 16-bit PCM file, mono or stereo, in place of a test signal.\n"
         "Without --frames it runs until the window is closed or the WAV file ends.\n"
@@ -624,6 +633,7 @@ static int usage(void)
         "--pause stops calling the plugin after frame F for MS milliseconds, as Winamp\n"
         "does when the music is paused.\n"
         "--title is what Winamp says is playing; the part after | follows halfway.\n"
+        "--file is the file name it gives, for titles without letters.\n"
         "--mute makes Winamp not answer, as when it waits for the plugin to stop.\n"
         "--says is what Winamp says about the sound. It passes on what input plugins tell\n"
         "it, and in_mp4 2.1 mixes the two up: 2,48000.\n"
@@ -678,6 +688,8 @@ static int parse_args(int argc, char **argv)
             opt.next_title = strchr(value, '|');
             if (opt.next_title)
                 *opt.next_title++ = 0;
+        } else if (!strcmp(name, "--file")) {
+            opt.file = value;
         } else if (!strcmp(name, "--mute")) {
             opt.mute = atoi(value);
         } else if (!strcmp(name, "--says")) {

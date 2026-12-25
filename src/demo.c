@@ -18,7 +18,8 @@ static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
     { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
       &fx_fire },
-    { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens },
+    { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
+      &fx_border, &fx_blinds },
     { &fx_scroller, &fx_dycp },
     { &fx_scope },
     { 0 }
@@ -245,7 +246,7 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
             space_set_view(90, 1);
         for (i = 0; i < 4; i++) {
             const Effect *e = effect_of(scene, order[i]);
-            /* The wall of the rotozoomer is the title already. */
+            /* The wall of the rotozoomer is the title already. The director knows. */
             if (order[i] == LAYER_TEXT
                 && scene->layers[LAYER_BACKGROUND] == BACKGROUND_ROTOZOOM)
                 continue;
@@ -254,7 +255,11 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
         }
         if (scene->layers[LAYER_SHIFTER] >= 0)
             shifter_wave(fb, s.wave, 1.5f + 7 * s.bass);
+        fb_cover_border(fb);
+        sprite_uncover(fb);
+        return;
     }
+    fb_cover_border(fb);
 }
 
 void demo_draw(Framebuffer *fb)
@@ -270,7 +275,6 @@ void demo_draw(Framebuffer *fb)
     }
     if (s.scene.kind == SCENE_SHOW)
         shifter_tear(fb, s.tear, s.tear_seed);
-    fb_cover_border(fb);
 
     if (flashguard_allows(fb, s.now)) {
         shown = *fb;

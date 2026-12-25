@@ -14,4 +14,7 @@
 ** Winamp, or NULL. Works only inside Winamp's process, so copy it right away. */
 #define IPC_GETPLAYLISTTITLE 212
 
+/* The same for its file name with the path. */
+#define IPC_GETPLAYLISTFILE 211
+
 #endif

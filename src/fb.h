@@ -1,7 +1,8 @@
 /* Indexed framebuffer that follows the VIC-II's main limits: 16 fixed colors, a
 ** 320x200 screen inside a border, border and background colors per raster line.
 **
-** Each frame: set the line colors, fb_clear, draw, fb_cover_border, fb_to_rgb.
+** Each frame: set the line colors, fb_clear, draw, fb_cover_border, sprite_uncover,
+** fb_to_rgb.
 ** Drawing uses screen coordinates: 0,0 is the top left corner of the screen. */
 #ifndef FB_H_INCLUDED
 #define FB_H_INCLUDED
@@ -44,7 +45,8 @@ void fb_clear(Framebuffer *fb);
 /* Clipped to the picture. Only the low 4 bits of the color count, as on the C64. */
 void fb_rect(Framebuffer *fb, int x, int y, int w, int h, int color);
 
-/* Draws the border over everything outside the screen. */
+/* Draws the border over everything outside the screen. Only sprite_uncover may put
+** something there again. */
 void fb_cover_border(Framebuffer *fb);
 
 /* Converts to FB_W * FB_H top-down 32-bit pixels. */

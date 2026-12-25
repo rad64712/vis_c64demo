@@ -14,7 +14,9 @@ typedef struct {
     char rows[SPRITE_H_PX][SPRITE_W + 1];    /* '.' is transparent, '1'-'3' a color */
 } Sprite;
 
-enum { SPRITE_DOUBLE_W = 1, SPRITE_DOUBLE_H = 2 };
+/* Over the border: the sprite also shows outside the screen. The others end there, as
+** they do on a C64 that leaves its border closed. */
+enum { SPRITE_DOUBLE_W = 1, SPRITE_DOUBLE_H = 2, SPRITE_OVER_BORDER = 4 };
 
 extern const Sprite sprite_ball, sprite_star_small, sprite_star_medium, sprite_star_big;
 
@@ -25,6 +27,9 @@ void sprite_new_frame(void);
 ** raster line already has 8 sprites, that line of the sprite is left out. */
 void sprite_draw(Framebuffer *fb, const Sprite *s, int x, int y,
                  const unsigned char colors[3], int flags);
+
+/* After fb_cover_border: brings back what it covered of the sprites over the border. */
+void sprite_uncover(Framebuffer *fb);
 
 /* Sprite lines left out since the start of the frame. */
 int sprite_lines_dropped(void);

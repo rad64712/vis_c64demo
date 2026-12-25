@@ -1,6 +1,7 @@
 /* Tests the effects without Winamp or a window, with constant audio levels and a
 ** beat every 0.48 s. Usage: effect_test [folder for pictures]. Exit code 0: passed. */
 #include "demo.h"
+#include "effects/blinds.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/vector.h"
@@ -65,6 +66,7 @@ static void draw_effect(const Effect *e, Framebuffer *fb)
     sprite_new_frame();
     e->draw(fb);
     fb_cover_border(fb);
+    sprite_uncover(fb);
 }
 
 static int beat_at(int frame, int fps)
@@ -411,6 +413,160 @@ static void test_sprites(void)
     check(dropped == 0, "sprite effects", "more than 8 sprites on a raster line");
 }
 
+/* The rubber blinds: slats never overlap or leave the screen, however loud and fast the music
+** is. They open with it, a beat runs up from the lowest one, and silence closes them. No 8x8
+** cell of a slat has more than three colors besides the background. */
+static void test_blinds(void)
+{
+    static const float gaps_between_beats[] = { 0.06f, 0.2f, 0.35f, 0.5f, 1.0f, 100 };
+    static Framebuffer fb;
+    Audio a = make_audio(1, 100);
+    int at[BLINDS_HEIGHT], seed, n, i, x, y, k;
+    int wrong = 0, outside = 0, colors = 0, narrow = 0, widest = 0, open = 0, rise = 0, waves = 0;
+    int thin = BLINDS_HEIGHT, thick = 0;
+
+    for (seed = 1; seed <= 24; seed++) {
+        float next = 0, period = gaps_between_beats[seed % 6];
+        int low_first = 0, high_first = 0;
+        fx_blinds.init(seed);
+        for (n = 1; n <= 50 * 30; n++) {
+            int silent = n > 50 * 24, sum = 0;
+            a.beat = !silent && n * 0.02f >= next;
+            if (a.beat)
+                next += period;
+            a.bass = silent ? 0 : seed % 4 == 0 ? 1.0f : seed % 4 == 1 ? 0.5f : n / 40 % 2 ? 1.0f : 0;
+            fx_blinds.update(0.02f, &a);
+            blinds_lines(at);
+            outside += at[0] < 0 || at[BLINDS_HEIGHT - 1] >= SCREEN_H;
+            for (i = 1, k = 0; i < BLINDS_HEIGHT; i++) {
+                int gap = at[i] - at[i - 1] - 1;
+                wrong += gap < 0;
+                sum += gap;
+                if (gap > 0) {
+                    if (k && sum > 50) { /* so wide that hardly a gap is closed */
+                        thin = min(thin, i - k);
+                        thick = max(thick, i - k);
+                    }
+                    k = i;
+                }
+            }
+            widest = max(widest, sum);
+            if (n == 50 * 30)
+                open += sum > 0;
+            if (n % 5)
+                continue;
+            fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+            fb_clear(&fb);
+            fx_blinds.draw(&fb);
+            for (i = 0; i < BLINDS_HEIGHT; i += 8)
+                for (x = 0; x < SCREEN_W; x += 8) {
+                    int used = 0, count = 0;
+                    for (y = 0; y < 8; y++)
+                        for (k = 0; k < 8; k++) {
+                            const unsigned char *px = &fb.px[SCREEN_Y + at[i + y]][SCREEN_X + x];
+                            used |= 1 << px[k];
+                            narrow += px[k] != px[k & ~1];
+                        }
+                    for (k = 0; k < 16; k++)
+                        count += k != C64_BLACK && used >> k & 1;
+                    colors += count > 3;
+                }
+        }
+        /* One beat after steady bass: when do the lowest and the highest gap open most? */
+        fx_blinds.init(seed);
+        a.bass = 0.6f;
+        for (n = 1; n <= 50 * 10; n++) {
+            static int low, high;
+            a.beat = n == 50 * 8;
+            fx_blinds.update(0.02f, &a);
+            if (n < 50 * 8)
+                continue;
+            blinds_lines(at);
+            i = at[BLINDS_HEIGHT - 1] - at[BLINDS_HEIGHT - 30];
+            if (a.beat || (n < 50 * 8 + 40 && i > low)) {
+                low = i;
+                low_first = n;
+            }
+            i = at[29] - at[0];
+            if (a.beat || (n < 50 * 8 + 40 && i > high)) {
+                high = i;
+                high_first = n;
+            }
+        }
+        waves += high_first > low_first + 5;
+        rise += high_first - low_first;
+    }
+    printf("rubber blinds  slats of %d to %d lines, gaps up to %d in all, a beat runs up in %.2f s\n",
+           thin, thick, widest, rise * 0.02 / 24);
+    check(thin <= 3 && thick >= 12, "rubber blinds", "the slats do not vary");
+    check(!wrong, "rubber blinds", "two slats overlap");
+    check(!outside, "rubber blinds", "a slat leaves the screen");
+    check(!open, "rubber blinds", "silence does not close them");
+    check(widest > 40, "rubber blinds", "they hardly open");
+    check(waves == 24, "rubber blinds", "a beat does not run up from the lowest slat");
+    check(!colors, "rubber blinds", "a cell has more than three colors");
+    check(!narrow, "rubber blinds", "a pixel is not double-wide");
+}
+
+/* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
+** of them on the screen stays there. */
+static void test_border(void)
+{
+    static Framebuffer fb, before;
+    Audio a = make_audio(1, 100);
+    int seed, n, x, y, dropped = 0, cut = 0, outside = 0, pictures = 0, fewest = FB_W * FB_H;
+
+    for (seed = 1; seed <= 30; seed++) {
+        fx_border.init(seed);
+        for (n = 1; n <= 50 * 40; n++) {
+            int pixels = 0;
+            a.beat = seed % 3 ? beat_at(n, 50) : 0;
+            a.bass = n / 100 % 2 ? 1.0f : 0.0f;
+            fx_border.update(0.02f, &a);
+            if (n % 5)
+                continue;
+            fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+            fb_clear(&fb);
+            sprite_new_frame();
+            fx_border.draw(&fb);
+            dropped += sprite_lines_dropped();
+            fb_rect(&fb, 100, 0, 9, SCREEN_H, C64_WHITE); /* like the scroller, in front */
+            before = fb;
+            fb_cover_border(&fb);
+            sprite_uncover(&fb);
+            check(!differing_pixels(&fb, &before), "border sprites",
+                  "the border or the screen is not as it was drawn");
+            for (y = 0; y < FB_H; y++)
+                for (x = 0; x < FB_W; x++) {
+                    if (fb.px[y][x] == C64_BLACK)
+                        continue;
+                    pixels++;
+                    cut += x == 0 || x == FB_W - 1 || y == 0 || y == FB_H - 1;
+                    outside += x < SCREEN_X || x >= SCREEN_X + SCREEN_W;
+                }
+            fewest = min(fewest, pixels);
+            pictures++;
+        }
+    }
+    printf("border sprites %d lines dropped, %d pixels at the edge, %d in the side borders on "
+           "average, at least %d in all\n", dropped, cut, outside / pictures, fewest);
+    check(!dropped, "border sprites", "more than 8 sprites on a raster line");
+    check(!cut, "border sprites", "a ball reaches the edge of the picture");
+    check(outside / pictures > 500, "border sprites", "they hardly use the border");
+
+    /* An ordinary sprite still ends at the border. */
+    sprite_new_frame();
+    fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+    fb_clear(&fb);
+    sprite_draw(&fb, &sprite_ball, -12, 50, (const unsigned char *)"\1\1\1", 0);
+    fb_cover_border(&fb);
+    sprite_uncover(&fb);
+    for (y = 0, n = 0; y < FB_H; y++)
+        for (x = 0; x < SCREEN_X; x++)
+            n += fb.px[y][x] != C64_BLACK;
+    check(!n, "sprites", "the border no longer covers ordinary sprites");
+}
+
 /* Counts the screen rows and columns that contain part of a trace. */
 static void test_scope(void)
 {
@@ -488,6 +644,13 @@ static void test_titles(void)
         { L"\x65E5\x672C\tA_b", "   A_B" },
         { L"", "" }
     };
+    static const struct { const wchar_t *title, *file; const char *out; } files[] = {
+        { L"Artist - Title", L"C:\\Music\\x.mp3", "ARTIST - TITLE" },
+        { L"-", L"C:\\My Music\\Retro Trip.m4a", "RETRO TRIP" },
+        { L" - ", L"http://radio.example/live/chip.tunes.mp3", "CHIP.TUNES" },
+        { L"7", L"C:\\a.mp3", "7" }, { L"-", L"plain", "PLAIN" }, { L"-", L"", "" },
+        { L"\x65E5\x672C", L"D:\\\x65E5.mp3", "" }, { L"...", L"C:\\Music\\", "" }
+    };
     static wchar_t huge[3000];
     char out[TITLE_SIZE];
     int i;
@@ -497,6 +660,12 @@ static void test_titles(void)
         if (strcmp(out, cases[i].out))
             printf("got \"%s\", expected \"%s\"\n", out, cases[i].out);
         check(!strcmp(out, cases[i].out), "title", "wrong characters");
+    }
+    for (i = 0; i < (int)(sizeof files / sizeof *files); i++) {
+        title_choose(files[i].title, files[i].file, out);
+        if (strcmp(out, files[i].out))
+            printf("got \"%s\", expected \"%s\"\n", out, files[i].out);
+        check(!strcmp(out, files[i].out), "title", "not the right choice of title or file");
     }
     for (i = 0; i < 2999; i++)
         huge[i] = 0x2026; /* one character that becomes three */
@@ -759,6 +928,8 @@ int main(int argc, char **argv)
     test_common(&fx_sphere, "sphere");
     test_common(&fx_twister, "twister");
     test_common(&fx_kefrens, "kefrens");
+    test_common(&fx_border, "border");
+    test_common(&fx_blinds, "blinds");
     test_common(&fx_landscape, "landscape");
     test_common(&fx_dycp, "dycp");
     test_common(&fx_rotozoom, "rotozoom");
@@ -775,6 +946,8 @@ int main(int argc, char **argv)
     test_bitmaps();
     test_morph();
     test_sprites();
+    test_border();
+    test_blinds();
     test_scope();
     test_scroller(&fx_scroller);
     test_scroller(&fx_dycp);

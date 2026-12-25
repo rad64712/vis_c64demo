@@ -138,9 +138,10 @@ static void draw_picture(void)
     demo_draw(&g.fb);
     if (g.show_overlay)
         overlay_draw(&g.overlay, &g.audio, &g.clock, &g.fb);
-    if (g.show_about)
+    if (g.show_about) {
         about_draw(&g.fb);
-    fb_cover_border(&g.fb);
+        fb_cover_border(&g.fb);
+    }
     GdiFlush(); /* GDI must be done with the DIB before we write to it */
     fb_to_rgb(&g.fb, g.pixels);
 }

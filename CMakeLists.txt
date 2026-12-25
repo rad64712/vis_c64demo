@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vis_c64demo VERSION 1.1.0 LANGUAGES C RC)
+project(vis_c64demo VERSION 1.2.0 LANGUAGES C RC)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR
@@ -38,7 +38,7 @@ set(DEMO_SOURCES
     src/effects/effect.h src/effects/scroller.h src/effects/screens.c src/effects/screens.h
     src/effects/space.c src/effects/space.h src/effects/vector.h
     src/effects/field.c src/effects/field.h src/effects/sky.c src/effects/sky.h
-    src/effects/chain.c src/effects/dycp.c src/effects/fire.c src/effects/floor.c
+    src/effects/blinds.c src/effects/border.c src/effects/chain.c src/effects/dycp.c src/effects/fire.c src/effects/floor.c
     src/effects/kaleido.c src/effects/kefrens.c src/effects/landscape.c src/effects/rotozoom.c
     src/effects/tunnel.c
     src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
