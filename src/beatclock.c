@@ -24,6 +24,16 @@
 #define GAIN 0.15          /* part of an error corrected at each look */
 #define TEMPO_GAIN 0.05    /* the same for the tempo */
 #define LEAD 0.02          /* seconds that detecting a sound takes */
+#define STEADY 0.75        /* the kick leads from this regularity on, 1 is perfect, */
+#define UNSTEADY 0.5       /* until it falls below this one */
+#define NOTHING 2.5        /* seconds of music without a beat, then the clock makes some up */
+#define SHORTEST 0.25      /* seconds between two beats that are only detected */
+#define STALLED 1.6        /* seconds without a beat, then another detector may lead */
+#define KICK_GAP 0.2       /* seconds, or it is still the same kick */
+#define FEWEST_KICKS 8     /* in the window, at least */
+#define MOST_LEFT_OUT 0.4  /* part of the beats without a kick */
+#define FOUND 0.4          /* part of the kicks that the beat detector finds by itself, at */
+#define FOUND_LATER 0.7    /* most, and at most once the kick leads */
 #define SLOWER 0.2         /* penalty if every second beat is enough */
 
 typedef struct {
@@ -101,15 +111,50 @@ static double rate(const Vec *v, int k)
     return s * preference(SLOWEST + k * STEP);
 }
 
+/* Is there a kick drum that beats steadily, but hidden under a louder bass line? Then nothing
+** tells the beat better. Kicks that the beat detector finds need no such help, and in most
+** music the deepest bass is a mixture of kicks and notes. */
+static int kick_leads(const BeatClock *c)
+{
+    static Vec v[TRIED];
+    int i = c->frames > BEATCLOCK_FRAMES ? c->frames - BEATCLOCK_FRAMES : 0;
+    int k, kicks = 0, beats = 0, last_rhythm = (int)((FASTEST - SLOWEST) / STEP + 0.5);
+    double last = -1, first = 0, most = 0, hz = 0;
+
+    for (; i < c->frames; i++) {
+        double t = c->time[i % BEATCLOCK_FRAMES];
+        if (t < c->now - WINDOW)
+            continue;
+        beats += c->bass[i % BEATCLOCK_FRAMES] > 1;
+        if (c->kick[i % BEATCLOCK_FRAMES] <= 0)
+            continue;
+        if (!kicks)
+            first = t;
+        kicks += !kicks || t - last > KICK_GAP;
+        last = t;
+    }
+    if (kicks < FEWEST_KICKS || beats > (c->on_kick ? FOUND_LATER : FOUND) * kicks)
+        return 0;
+    directions(c, c->kick, SLOWEST / 2, STEP, v, TRIED);
+    for (k = 0; k <= last_rhythm; k++)
+        if (length(v[HALF + k]) > most) {
+            most = length(v[HALF + k]);
+            hz = SLOWEST + k * STEP;
+        }
+    return most > (c->on_kick ? UNSTEADY : STEADY)
+        && kicks > (1 - MOST_LEFT_OUT) * (c->now - first) * hz;
+}
+
 static Fit search(const BeatClock *c)
 {
+    const float *strength = c->on_kick ? c->kick : c->rise;
     static Vec v[TRIED];
     Vec fine[9], all = {0}, bass;
     Fit best = {0};
     double value, best_value = 0, hz = 0, current = 0;
     int k, last = (int)((FASTEST - SLOWEST) / STEP + 0.5);
 
-    if (directions(c, c->rise, SLOWEST / 2, STEP, v, TRIED) <= 1)
+    if (directions(c, strength, SLOWEST / 2, STEP, v, TRIED) <= 1)
         return best;
     for (k = 0; k <= last; k++) {
         double f = SLOWEST + k * STEP;
@@ -126,7 +171,7 @@ static Fit search(const BeatClock *c)
     if (hz == 0)
         return best;
     /* Between two steps the phase would be off, so look closer. */
-    directions(c, c->rise, hz - STEP, STEP / 4, fine, 9);
+    directions(c, strength, hz - STEP, STEP / 4, fine, 9);
     for (k = 0, best_value = 0; k < 9; k++)
         if (length(fine[k]) > best_value) {
             best_value = length(fine[k]);
@@ -136,6 +181,8 @@ static Fit search(const BeatClock *c)
     /* Attacks at all frequencies tell the exact moment. The bass may lag behind, but
     ** it knows the beat from the point halfway between two beats. */
     best.phase = c->now + atan2(all.y, all.x) / TAU * best.period;
+    if (c->on_kick)
+        return best;
     directions(c, c->bass, 1 / best.period, 0, &bass, 1);
     best.off = all.x * bass.x + all.y * bass.y < 0;
     return best;
@@ -146,10 +193,11 @@ static Fit search(const BeatClock *c)
 static double support(const BeatClock *c)
 {
     int i = c->frames > BEATCLOCK_FRAMES ? c->frames - BEATCLOCK_FRAMES : 0;
-    double sum = 0, total = 0, least = 0.4 * c->usual * MEMORY;
+    const float *strength = c->on_kick ? c->kick : c->rise;
+    double sum = 0, total = 0, least = 0.4 * (c->on_kick ? c->usual_kick : c->usual) * MEMORY;
 
     for (; i < c->frames; i++) {
-        double t = c->time[i % BEATCLOCK_FRAMES], w = c->rise[i % BEATCLOCK_FRAMES], a;
+        double t = c->time[i % BEATCLOCK_FRAMES], w = strength[i % BEATCLOCK_FRAMES], a;
         if (t < c->now - MEMORY)
             continue;
         a = TAU * (t - c->next) / c->period;
@@ -218,7 +266,10 @@ static void follow(BeatClock *c, const Fit *f)
 
 static void think(BeatClock *c)
 {
-    Fit f = search(c);
+    Fit f;
+
+    c->on_kick = kick_leads(c);
+    f = search(c);
 
     if (!c->locked) {
         if (f.score >= LOCK_SCORE)
@@ -241,6 +292,27 @@ static void think(BeatClock *c)
         unlock(c);
 }
 
+/* If what leads finds nothing for a while, another one that does takes over. The bass gets the
+** lead back as soon as it finds beats again. */
+static void choose_leader(BeatClock *c, const int found[BY_COUNT])
+{
+    int i;
+
+    for (i = 0; i < BY_COUNT; i++)
+        if (found[i]) {
+            c->found[i][1] = c->found[i][0];
+            c->found[i][0] = c->now;
+        }
+    if (c->now - c->found[c->by][0] > STALLED)
+        for (i = 0; i < BY_COUNT; i++)
+            if (c->now - c->found[i][1] < STALLED) { /* two: not just by chance */
+                c->by = i;
+                break;
+            }
+    if (c->found[BY_BASS][1] > 0 && c->now - c->found[BY_BASS][1] < STALLED)
+        c->by = BY_BASS;
+}
+
 void beatclock_reset(BeatClock *c)
 {
     memset(c, 0, sizeof *c);
@@ -248,20 +320,39 @@ void beatclock_reset(BeatClock *c)
 
 void beatclock_update(BeatClock *c, const Audio *a, float dt)
 {
-    int i = c->frames % BEATCLOCK_FRAMES;
+    int i = c->frames % BEATCLOCK_FRAMES, kick, found[BY_COUNT];
 
     c->now += dt;
-    c->time[i] = c->now;
+    c->time[i] = c->now + a->ahead;
     c->rise[i] = a->rise + (a->beat ? BEAT_BONUS : 0);
-    c->bass[i] = a->onset_peak > 1 ? a->onset / a->onset_peak + a->beat : 0;
+    c->bass[i] = a->low.peak > 1 ? a->low.now / a->low.peak + a->beat : 0;
+    c->kick[i] = a->kick.now > 0.5f * a->kick.threshold && a->kick.peak > 1
+               ? a->kick.now / a->kick.peak : 0;
+    kick = c->kick[i] > 0 && c->now - c->last_kick > KICK_GAP;
+    if (c->kick[i] > 0)
+        c->last_kick = c->now;
     c->usual += (c->rise[i] / dt - c->usual) * (1 - expf(-dt / 10));
+    c->usual_kick += (c->kick[i] / dt - c->usual_kick) * (1 - expf(-dt / 10));
     c->frames++;
     if (c->now >= c->next_look) {
         c->next_look = c->now + LOOK;
         think(c);
     }
 
-    c->beat = a->beat;
+    found[BY_BASS] = a->beat;
+    found[BY_KICK] = c->on_kick ? kick : a->kick.found;
+    found[BY_TREBLE] = a->hit > 0;
+    choose_leader(c, found);
+    c->heard = found[c->on_kick ? BY_KICK : c->by] && c->now - c->last_heard >= SHORTEST;
+    if (c->heard)
+        c->last_heard = c->now;
+    c->beat = c->heard;
+    if (c->locked) {
+        c->learned = c->period;
+    } else if (!c->heard && a->silence == 0 && c->now - c->last_heard > NOTHING
+               && c->now - c->last >= (c->learned > 0 ? c->learned : 60 / 100.0)) {
+        c->beat = 1; /* made up, so that the picture does not fall asleep */
+    }
     if (c->locked) {
         /* The frame that is nearest to the beat shows it. */
         c->beat = c->now + dt / 2 + LEAD >= c->next;

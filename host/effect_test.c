@@ -75,6 +75,13 @@ static int beat_at(int frame, int fps)
     return frame % every == 0;
 }
 
+/* Treble hits, between the beats. */
+static int hit_at(int frame, int fps)
+{
+    int every = (int)(BEAT_SECONDS * fps + 0.5);
+    return frame % every == (int)(BEAT_SECONDS * fps / 2.5 + 0.5);
+}
+
 static void run_effect(const Effect *e, unsigned seed, int fps, float seconds, Framebuffer *fb)
 {
     Audio a = make_audio(0.6f, 100);
@@ -83,6 +90,7 @@ static void run_effect(const Effect *e, unsigned seed, int fps, float seconds, F
     e->init(seed);
     for (i = 1; i <= n; i++) {
         a.beat = beat_at(i, fps);
+        a.hit = hit_at(i, fps) ? 0.7f : 0;
         e->update(1.0f / fps, &a);
     }
     draw_effect(e, fb);
@@ -411,6 +419,42 @@ static void test_sprites(void)
             }
         }
     check(dropped == 0, "sprite effects", "more than 8 sprites on a raster line");
+}
+
+/* A treble hit shows in these effects, but only for a moment. */
+static void test_hits(void)
+{
+    static const Effect *const effects[] = {
+        &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp
+    };
+    static Framebuffer pictures[2][2];
+    Audio a = make_audio(0.6f, 100);
+    int e, with, n;
+
+    for (e = 0; e < 5; e++) {
+        int during, after;
+        char name[40];
+        for (with = 0; with < 2; with++) {
+            effects[e]->init(5);
+            for (n = 1; n <= 50 * 5; n++) {
+                a.hit = with && n == 50 * 4 ? 0.7f : 0;
+                effects[e]->update(0.02f, &a);
+                if (n == 50 * 4 + 5) {
+                    draw_effect(effects[e], &pictures[with][0]);
+                    snprintf(name, sizeof name, "hit_%d_%d", e, with);
+                    save(&pictures[with][0], name);
+                }
+            }
+            draw_effect(effects[e], &pictures[with][1]);
+        }
+        during = differing_pixels(&pictures[0][0], &pictures[1][0]);
+        after = differing_pixels(&pictures[0][1], &pictures[1][1]);
+        printf("treble hit     %-14s changes %d pixels, a second later %d\n", effects[e]->name,
+               during, after);
+        check(during > 40, effects[e]->name, "a treble hit does not show");
+        check(during < 4000, effects[e]->name, "a treble hit is more than an accent");
+        check(!after, effects[e]->name, "a treble hit leaves something behind");
+    }
 }
 
 /* The rubber blinds: slats never overlap or leave the screen, however loud and fast the music
@@ -948,6 +992,7 @@ int main(int argc, char **argv)
     test_sprites();
     test_border();
     test_blinds();
+    test_hits();
     test_scope();
     test_scroller(&fx_scroller);
     test_scroller(&fx_dycp);

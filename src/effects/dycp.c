@@ -12,6 +12,7 @@
 static struct {
     float position, phase, speed, wave_length, energy, colors, target;
     int ramp;
+    Hops hops;
 } s;
 
 static void init(unsigned seed)
@@ -22,6 +23,7 @@ static void init(unsigned seed)
     s.wave_length = rng_range(&seed, 240, 340);
     s.ramp = rng_next(&seed) % FB_RAMPS;
     s.energy = s.colors = s.target = 0;
+    hops_reset(&s.hops);
 }
 
 static void update(float dt, const Audio *audio)
@@ -38,6 +40,8 @@ static void update(float dt, const Audio *audio)
         s.colors -= 48;
         s.target -= 48;
     }
+    hops_update(&s.hops, dt, audio, (int)floorf(s.position / SPACING) + 1,
+                (int)floorf((s.position + SCREEN_W) / SPACING) - 1);
 }
 
 static void draw(Framebuffer *fb)
@@ -53,7 +57,8 @@ static void draw(Framebuffer *fb)
             if (x <= -LETTER - 2 || x >= SCREEN_W + 2)
                 continue;
             y = SCREEN_H / 2 - LETTER / 2
-              + (int)floorf(height * sinf(s.phase + x * TAU / s.wave_length) + 0.5f);
+              + (int)floorf(height * sinf(s.phase + x * TAU / s.wave_length) + 0.5f)
+              - hops_lift(&s.hops, i);
             for (row = 0; row < LETTER; row++) {
                 int color = shades[(y + row + 480 - (int)s.colors) / 8 % 6];
                 for (column = 0; column < 8; column++) {

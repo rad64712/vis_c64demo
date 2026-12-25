@@ -46,7 +46,12 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
   timer in the window then draws the demo without sound.
 - `sRate` and `nCh` come unchecked from the input plugin. `in_mp4` 2.1 (M4A files) swaps them:
   2 Hz, 48000 channels. Never use them without a check; `host --says` tests odd values.
-- Bass resolution is poor. Use energy and beat detection, not precise pitch analysis.
+- `in_mp4` also gets the timing wrong: every frame shows the next 1024 samples, up to 0.1 s
+  ahead of the sound, and about every 3 s it jumps back 9 blocks and repeats them. `audio.c`
+  recognizes the repeated blocks and corrects the time. A WAV made from the M4A does not show
+  this, so record with F8 in Winamp.
+- Bass resolution is poor. Use energy and beat detection, not precise pitch analysis. Two
+  filters over one block can still tell a 50 Hz kick from a bass line above 100 Hz.
 
 ## Architecture
 - `src/plugin.c`    Winamp glue: header, module, Init/Render/Quit/Config, window
@@ -56,8 +61,12 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
                     seeds everything
 - `src/sprite.c`    24x21 sprites, at most 8 per raster line; `src/font.c` 8x8 characters
 - `src/title.c`     track title from Winamp, with a timeout: never use plain SendMessage
-- `src/audio.c`     smoothed bass, mid, treble, energy, beat flag; no Windows calls
-- `src/beatclock.c` learns the tempo and gives steady beats; no Windows calls
+- `src/audio.c`     smoothed bass, mid, treble, energy, beat flag, treble hits (hi-hats and
+                    snares); no Windows calls
+- `src/beatclock.c` learns the tempo and gives steady beats; follows the kick alone if that
+                    is steady but hidden under a louder bass line. If one detector (bass,
+                    kick, treble) finds nothing, another takes over. If none does for
+                    2.5 s while sound plays, it makes up beats. No Windows calls
 - `src/settings.c`  the user's choices in `vis_c64demo.ini` next to the DLL
 - `src/dialog.c`    settings dialog and About page, on Winamp's main thread; tells the
                     demo's thread with a message, never touches its data. `src/plugin.rc`
@@ -100,6 +109,7 @@ Inspect saved frames before claiming that an effect works.
 - Slots: background, main, text, border. One effect per slot.
 - Every frame: levels drive amplitude, speed and color cycling.
 - On a beat: small hits only (palette step, sprite bounce, border flash).
+- On a treble hit: even smaller accents (a letter hops, a ball lights up).
 - Every 16 or 32 beats, or on a big energy jump: swap one layer.
 - `director_fits` says which effects go together. Check pictures of new pairs.
 - No clear beat: change on a timer.

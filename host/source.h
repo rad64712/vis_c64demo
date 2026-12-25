@@ -5,7 +5,8 @@
 
 #define SRC_BLOCK 576
 
-enum { SIG_SINE, SIG_QUIET, SIG_NOISE, SIG_SILENCE, SIG_KICK, SIG_MIX, SIG_COUNT,
+enum { SIG_SINE, SIG_QUIET, SIG_NOISE, SIG_SILENCE, SIG_KICK, SIG_MIX, SIG_BASSLINE,
+       SIG_COUNT,
        SIG_WAV = SIG_COUNT };
 extern const char *const SIGNAL_NAMES[SIG_COUNT + 1];
 
@@ -20,7 +21,8 @@ extern const char *const SCALE_NAMES[SCALE_COUNT];
 
 typedef struct {
     int signal, scale, channels, rate;
-    double bpm, gain;      /* for SIG_KICK and SIG_MIX */
+    double bpm, gain;      /* for SIG_KICK, SIG_MIX and SIG_BASSLINE */
+    int jumpy;             /* 1: too early, then blocks repeat, as in_mp4 2.1 does it */
     double skipped, extra; /* part of the kicks left out; phantoms per beat */
     double change_at, bpm_after; /* if set: the kicks get another tempo, or 0: stop */
     unsigned char *file;   /* WAV: the whole file */

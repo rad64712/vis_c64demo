@@ -8,7 +8,7 @@
 
 typedef struct {
     float onset[SCREEN_W], threshold[SCREEN_W];
-    unsigned char beat[SCREEN_W], clock[SCREEN_W];
+    unsigned char beat[SCREEN_W], clock[SCREEN_W], hit[SCREEN_W];
     int next;    /* oldest column, overwritten next */
     float light; /* 1 on a beat, then fades */
 } Overlay;

@@ -25,6 +25,9 @@ typedef struct {
     int count;
     float max_level;
 
+    double hit[MAX_BEATS];       /* treble hits */
+    int hits;
+
     double clock[MAX_BEATS];     /* what the beat clock made of them */
     char locked[MAX_BEATS];
     int clock_count;
@@ -46,7 +49,7 @@ static double next_dt(unsigned *rng)
 static void clear(Beats *b, BeatClock *c)
 {
     beatclock_reset(c);
-    b->count = b->clock_count = 0;
+    b->count = b->clock_count = b->hits = 0;
     b->lock_time = 0;
     b->first_lock = -1;
 }
@@ -55,7 +58,9 @@ static void clear(Beats *b, BeatClock *c)
 static void add(Beats *b, BeatClock *c, const Audio *a, double t, double dt)
 {
     beatclock_update(c, a, (float)dt);
-    if (a->beat && b->count < MAX_BEATS) {
+    if (a->hit > 0 && b->hits < MAX_BEATS)
+        b->hit[b->hits++] = t;
+    if (c->heard && b->count < MAX_BEATS) {
         b->frame_before[b->count] = t - dt;
         b->t[b->count++] = t;
     }
@@ -70,11 +75,25 @@ static void add(Beats *b, BeatClock *c, const Audio *a, double t, double dt)
     }
 }
 
+/* The time of the block that Winamp shows at time t with in_mp4 2.1, as in a recording: always
+** the next 1024 samples, until that is 0.1 s ahead of the music. Then it goes back by nine
+** blocks. This needs about 50 fps: at 47 the blocks would take as long as the frames. */
+static double jumpy_time(const Source *src, double t, int *block)
+{
+    double length = 1024.0 / src->rate;
+
+    ++*block;
+    if (*block * length > t + 0.1)
+        *block -= 9;
+    return *block * length;
+}
+
 static void run(const Source *src, double seconds, int with_spectrum, Beats *b)
 {
     static unsigned char wave[2][SRC_BLOCK], spectrum[2][SRC_BLOCK];
     unsigned rng = 1;
     double t = 0;
+    int block = 0;
     BeatClock clock;
     Audio a;
 
@@ -82,9 +101,10 @@ static void run(const Source *src, double seconds, int with_spectrum, Beats *b)
     clear(b, &clock);
     b->max_level = 0;
     while (t < seconds) {
-        double dt = next_dt(&rng);
+        double dt = next_dt(&rng) * (src->jumpy ? 0.94 : 1);
         t += dt;
-        source_fill(src, t, wave, 2, spectrum, with_spectrum ? 2 : 0);
+        source_fill(src, src->jumpy ? jumpy_time(src, t, &block) : t, wave, 2, spectrum,
+                    with_spectrum ? 2 : 0);
         audio_update(&a, spectrum, wave, src->channels, src->rate, (float)dt);
         add(b, &clock, &a, t, dt);
         b->max_level = max(b->max_level, max(max(a.bass, a.mid), max(a.treble, a.energy)));
@@ -210,7 +230,7 @@ static void test_clock(const char *name, int signal, double bpm, double skipped,
 static void test_no_beats(int signal, int scale)
 {
     Source src;
-    int ok, i, count = 0;
+    int ok, i, count = 0, hits = 0;
 
     source_init(&src, signal);
     src.scale = scale;
@@ -219,11 +239,98 @@ static void test_no_beats(int signal, int scale)
     source_close(&src);
     for (i = 0; i < beats.count; i++)
         count += beats.t[i] >= 2;
-    ok = count == 0 && (signal != SIG_SILENCE || beats.max_level == 0)
+    for (i = 0; i < beats.hits; i++)
+        hits += beats.hit[i] >= 2;
+    ok = count == 0 && hits == 0 && (signal != SIG_SILENCE || beats.max_level == 0)
       && beats.lock_time == 0;
-    printf("%s %-7s %-6s: %d false beats, clock locked for %.1f s, highest level %.2f\n",
+    printf("%s %-7s %-6s: %d false beats, %d treble hits, clock locked for %.1f s, highest level %.2f\n",
            ok ? "ok  " : "FAIL", SIGNAL_NAMES[signal], SCALE_NAMES[scale], count,
-           beats.lock_time, beats.max_level);
+           hits, beats.lock_time, beats.max_level);
+    failures += !ok;
+}
+
+/* Data as it comes from M4A files: the clock must still learn the tempo and stay near the beat,
+** and the screen must never go without beats for long. */
+static void test_jumpy(const char *name, int signal, double bpm)
+{
+    Source src;
+    int i, n = 0, off = 0, ok;
+    double beat = 60 / bpm, tempo = 0, pause = 0, last = 0;
+
+    source_init(&src, signal);
+    src.bpm = bpm;
+    src.rate = 48000;
+    src.jumpy = 1;
+    source_render(&src, 60.2);
+    run(&src, 60, 0, &beats);
+    source_close(&src);
+    for (i = 0; i < beats.clock_count; i++) {
+        double t = beats.clock[i];
+        pause = max(pause, t - last);
+        if (t > 20 && beats.locked[i]) {
+            n++;
+            off += fabs(t - floor(t / beat + 0.5) * beat) > 0.08;
+        }
+        last = t;
+    }
+    if (n > 1)
+        tempo = 60 * (n - 1) / (last - 20);
+    ok = beats.first_lock >= 0 && beats.first_lock < 20 && n > 0.95 * 40 / beat && off < 0.05 * n
+      && pause < 3;
+    printf("%s M4A, %-24s: locks at %.1f s; %d beats after 20 s (%.0f BPM), %d off, longest "
+           "pause %.1f s\n", ok ? "ok  " : "FAIL", name, beats.first_lock, n, tempo, off, pause);
+    failures += !ok;
+}
+
+/* While music plays, there is always a beat before long, even if no detector finds one. */
+static void test_pauses(void)
+{
+    Source src;
+    int i;
+    double pause = 0, last = 0;
+
+    source_init(&src, SIG_SINE);
+    source_render(&src, 30.1);
+    run(&src, 30, 0, &beats);
+    source_close(&src);
+    for (i = 0; i < beats.clock_count; i++) {
+        pause = max(pause, beats.clock[i] - last);
+        last = beats.clock[i];
+    }
+    pause = max(pause, 30 - last);
+    printf("%s a tone without any beat: longest pause %.1f s\n", pause < 3 ? "ok  " : "FAIL",
+           pause);
+    failures += pause >= 3;
+}
+
+/* The hi-hats of SIG_MIX come on every eighth note, half of them hidden under a kick and all
+** of them in noise. Some may be missed, but there must be no hits in between. */
+static void test_hits(double gain, double most_missed)
+{
+    Source src;
+    int i, found = 0, wrong = 0, expected = 2 * 2 * 58, ok;
+    double late = 0;
+
+    source_init(&src, SIG_MIX);
+    src.bpm = 120;
+    src.gain = gain;
+    source_render(&src, 60.1);
+    run(&src, 60, 1, &beats);
+    source_close(&src);
+    for (i = 0; i < beats.hits; i++) {
+        double off = beats.hit[i] - floor(beats.hit[i] / 0.25 + 0.2) * 0.25;
+        if (beats.hit[i] < 1.95)
+            continue;
+        if (off > -0.015 && off < 0.05) {
+            found++;
+            late += off;
+        } else {
+            wrong++;
+        }
+    }
+    ok = !wrong && found >= expected * (1 - most_missed);
+    printf("%s treble hits, volume %.2f: %d of %d hi-hats found, %d wrong, %.0f ms late\n",
+           ok ? "ok  " : "FAIL", gain, found, expected, wrong, found ? late / found * 1000 : 0);
     failures += !ok;
 }
 
@@ -283,6 +390,10 @@ static void clock_suite(void)
         test_clock(name, SIG_KICK, tempos[i], 0.2, 0.2, 0, 0);
     }
     test_clock("120 BPM, hi-hats and noise", SIG_MIX, 120, 0.2, 0.2, 0, 0);
+    /* Below 100 BPM it takes longer until the kick leads, and the start is wrong. */
+    test_clock("110 BPM under a bass line", SIG_BASSLINE, 110, 0, 0, 0, 0);
+    test_clock("120 BPM under a bass line", SIG_BASSLINE, 120, 0, 0, 0, 0);
+    test_clock("177 BPM under a bass line", SIG_BASSLINE, 177, 0, 0, 0, 0);
     test_clock("120 to 132 BPM", SIG_KICK, 120, 0, 0, 30.1, 132);
     test_clock("100 to 140 BPM", SIG_KICK, 100, 0, 0, 30.1, 140);
     test_clock("120 BPM, then silence", SIG_KICK, 120, 0, 0, 30.1, 0);
@@ -305,10 +416,18 @@ static int suite(int only_scale, int part)
         test_no_beats(SIG_SINE, scale);
         test_no_beats(SIG_NOISE, scale);
     }
-    if (part != 2)
+    if (part != 2) {
+        test_hits(1, 0.15);
+        test_hits(0.2, 0.5);
         test_info();
-    if (part != 1)
+    }
+    if (part != 1) {
         clock_suite();
+        test_jumpy("120 BPM", SIG_KICK, 120);
+        test_jumpy("100 BPM, hats and noise", SIG_MIX, 100);
+        test_jumpy("177 BPM under a bass line", SIG_BASSLINE, 177);
+        test_pauses();
+    }
     printf(failures ? "%d check(s) FAILED\n" : "audio_test OK\n", failures);
     return failures != 0;
 }

@@ -15,6 +15,7 @@ static struct {
     float position; /* text column at the left edge; negative: still coming in */
     float phase, speed, wave_length, energy;
     int ramp, step;
+    Hops hops;
 } s;
 
 void scroller_set_text(const char *text)
@@ -30,6 +31,46 @@ const char *scroller_text(void)
     return s.text;
 }
 
+#define HOP_SECONDS 0.28f
+
+void hops_reset(Hops *h)
+{
+    memset(h, 0, sizeof *h);
+}
+
+void hops_update(Hops *h, float dt, const Audio *audio, int first, int last)
+{
+    int i, n, letter;
+
+    for (i = 0; i < HOPS; i++)
+        h->since[i] += dt;
+    first = max(first, 0);
+    last = min(last, s.length - 1);
+    n = last - first + 1;
+    if (audio->hit <= 0 || n < 1)
+        return;
+    letter = h->count * 7 % n; /* jumps about, and is the same every time */
+    for (i = 0; i < n && s.text[first + letter] == ' '; i++)
+        letter = (letter + 1) % n;
+    i = h->count++ % HOPS;
+    h->letter[i] = first + letter;
+    h->since[i] = 0;
+    h->height[i] = 4 + 8 * audio->hit;
+}
+
+int hops_lift(const Hops *h, int letter)
+{
+    float most = 0;
+    int i;
+
+    for (i = 0; i < HOPS; i++) {
+        float t = h->since[i] / HOP_SECONDS;
+        if (h->letter[i] == letter && t < 1)
+            most = max(most, h->height[i] * 4 * t * (1 - t));
+    }
+    return (int)(most + 0.5f);
+}
+
 static void init(unsigned seed)
 {
     s.position = START;
@@ -39,6 +80,7 @@ static void init(unsigned seed)
     s.ramp = rng_next(&seed) % FB_RAMPS;
     s.step = 0;
     s.energy = 0;
+    hops_reset(&s.hops);
 }
 
 static void update(float dt, const Audio *audio)
@@ -50,6 +92,8 @@ static void update(float dt, const Audio *audio)
         s.position = START;
     if (audio->beat)
         s.step = (s.step + 1) % 1000;
+    hops_update(&s.hops, dt, audio, (int)floorf(s.position / LETTER) + 1,
+                (int)floorf((s.position + SCREEN_W) / LETTER) - 1);
 }
 
 /* Two passes: a black outline first, so the text stays readable on any background. */
@@ -64,7 +108,8 @@ static void draw_pass(Framebuffer *fb, int outline)
         if (column < 0 || letter >= s.length)
             continue;
         y = CENTER_Y - LETTER / 2
-          + (int)floorf(height * sinf(s.phase + x * TAU / s.wave_length) + 0.5f);
+          + (int)floorf(height * sinf(s.phase + x * TAU / s.wave_length) + 0.5f)
+          - hops_lift(&s.hops, letter);
         color = outline ? C64_BLACK
                         : fb_ramps[s.ramp][shades[(letter + s.step) % 4]];
         for (row = 0; row < 8; row++) {

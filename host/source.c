@@ -10,7 +10,7 @@
 #define MP3_GAIN 4.7
 
 const char *const SIGNAL_NAMES[SIG_COUNT + 1] = {
-    "sine", "quiet", "noise", "silence", "kick", "mix", "wav"
+    "sine", "quiet", "noise", "silence", "kick", "mix", "bassline", "wav"
 };
 const char *const SCALE_NAMES[SCALE_COUNT] = { "mp3", "linear", "sqrt", "log" };
 
@@ -160,6 +160,14 @@ static double sample_at(const Source *s, int ch, __int64 n)
         double since = fmod(t, 30 / s->bpm);
         double hat = exp(-since * 40) * (noise(n, 2) - noise(n - 1, 2)) * 0.5;
         return s->gain * (0.6 * kick(s, t) + 0.25 * hat + 0.1 * noise(n, ch));
+    }
+    case SIG_BASSLINE: { /* a soft kick without a click, under a louder bass line */
+        double beat = 60 / s->bpm, since = fmod(t, beat), note = floor(t / (beat * 0.75));
+        double into = t - note * beat * 0.75, hz = 140 + 40 * noise((__int64)note, 10);
+        double soft = (1 - exp(-since * 100)) * exp(-since * 12) * sin(2 * PI * 50 * since);
+        double loud = (1 - exp(-into * 100)) * (1 - exp((into - beat * 0.75) * 100))
+                    * (0.6 + 0.4 * noise((__int64)note, 11));
+        return s->gain * (0.15 * soft + 0.25 * loud * sin(2 * PI * hz * into));
     }
     case SIG_WAV:
         return n < s->length ? s->pcm[n * s->channels + ch] / 32768.0 : 0;

@@ -10,8 +10,8 @@
 
 static struct {
     struct { float x; int y, depth; } star[ROWS * PER_ROW];
-    float energy, flash;
-    int direction;
+    float energy, flash, twinkle;
+    int direction, which;
 } s;
 
 static void init(unsigned seed)
@@ -24,7 +24,8 @@ static void init(unsigned seed)
         s.star[i].depth = i % PER_ROW == 0 ? 2 : i % PER_ROW == 1 ? 1 : 0;
     }
     s.direction = rng_next(&seed) & 1 ? 1 : -1;
-    s.energy = s.flash = 0;
+    s.energy = s.flash = s.twinkle = 0;
+    s.which = 0;
 }
 
 static void update(float dt, const Audio *audio)
@@ -39,6 +40,11 @@ static void update(float dt, const Audio *audio)
         s.star[i].x = x < 0 ? x + TRACK : x >= TRACK ? x - TRACK : x;
     }
     s.flash = audio->beat ? 0.12f : s.flash - dt;
+    s.twinkle -= dt;
+    if (audio->hit > 0) {
+        s.twinkle = 0.08f + 0.12f * audio->hit;
+        s.which = (s.which + 1) % 3;
+    }
 }
 
 static void draw(Framebuffer *fb)
@@ -51,10 +57,12 @@ static void draw(Framebuffer *fb)
 
     for (i = 0; i < ROWS * PER_ROW; i++) {
         int depth = s.star[i].depth;
+        /* On a treble hit, a third of the distant stars twinkle. */
+        int twinkles = depth == 0 && s.twinkle > 0 && (i / 2 + s.which) % 3 == 0;
         unsigned char colors[3];
-        colors[0] = colors[1] = colors[2] = color[depth];
+        colors[0] = colors[1] = colors[2] = twinkles ? C64_WHITE : color[depth];
         /* On a beat the nearer stars flare up. */
-        sprite_draw(fb, shape[depth + (s.flash > 0 && depth > 0)],
+        sprite_draw(fb, twinkles ? &sprite_star_medium : shape[depth + (s.flash > 0 && depth > 0)],
                     (int)floorf(s.star[i].x) - SPRITE_W, s.star[i].y, colors, 0);
     }
 }

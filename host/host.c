@@ -621,7 +621,7 @@ static void run_cycle(void)
 static int usage(void)
 {
     fprintf(stderr,
-        "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix] [--channels 1|2]\n"
+        "host [--dll FILE] [--signal sine|quiet|noise|silence|kick|mix|bassline] [--channels 1|2]\n"
         "     [--wav FILE]"
         " [--frames N] [--save F1,F2,...] [--out DIR] [--cycles N] [--close-at F]\n"
         "     [--press KEY@F] [--pause F@MS] [--title TEXT[|TEXT]] [--file PATH] [--mute 1]\n"

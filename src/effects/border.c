@@ -17,8 +17,8 @@ enum { HELIX, WAVES, GLOBE, HOURGLASS, FORMATIONS };
 
 static struct {
     float turn, sway, rate, sway_rate, twist, wave;
-    float bass, since_beat, in_formation;
-    int formation, last, step, beats, ramp;
+    float bass, since_beat, in_formation, shine;
+    int formation, last, step, beats, ramp, shining;
 } s;
 
 static void init(unsigned seed)
@@ -33,7 +33,8 @@ static void init(unsigned seed)
     s.step = 1 + (int)(rng_next(&seed) >> 8) % (FORMATIONS - 1);
     s.ramp = rng_next(&seed) % FB_RAMPS;
     s.beats = 0;
-    s.bass = 0;
+    s.bass = s.shine = 0;
+    s.shining = 0;
     s.since_beat = 10;
     s.in_formation = GLIDE;
 }
@@ -48,6 +49,11 @@ static void update(float dt, const Audio *audio)
     if (audio->beat) {
         s.since_beat = 0;
         s.beats++;
+    }
+    s.shine -= dt;
+    if (audio->hit > 0) {
+        s.shine = 0.08f + 0.12f * audio->hit;
+        s.shining = (s.shining + 1) % 6;
     }
     if (s.in_formation > GLIDE && (s.beats >= BEATS || s.in_formation > LONGEST)) {
         s.last = s.formation;
@@ -112,6 +118,11 @@ static void draw(Framebuffer *fb)
                 light = depth > 0.3f ? 2 : depth > -0.3f ? 1 : 0;
                 for (i = 0; i < 3; i++)
                     colors[i] = ramp[shades[light][i]];
+                /* A treble hit lights up every sixth ball, not always the same ones. */
+                if (s.shine > 0 && (row * 5 + k * 2 + s.shining * 5) % 6 == 0) {
+                    colors[0] = ramp[4];
+                    colors[1] = colors[2] = ramp[6];
+                }
                 sprite_draw(fb, &sprite_ball,
                             (int)floorf(SCREEN_W / 2 + wide * x + 0.5f) - SPRITE_W / 2, y,
                             colors, SPRITE_OVER_BORDER);

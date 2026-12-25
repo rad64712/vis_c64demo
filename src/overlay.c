@@ -7,10 +7,13 @@
 
 void overlay_update(Overlay *o, const Audio *a, const BeatClock *c, float dt)
 {
-    o->onset[o->next] = a->onset;
-    o->threshold[o->next] = a->threshold;
-    o->beat[o->next] = (unsigned char)a->beat;
+    const Onsets *leads = c->on_kick ? &a->kick : &a->low;
+
+    o->onset[o->next] = leads->now;
+    o->threshold[o->next] = leads->threshold;
+    o->beat[o->next] = (unsigned char)c->heard;
     o->clock[o->next] = (unsigned char)(c->locked && c->beat);
+    o->hit[o->next] = (unsigned char)(a->hit > 0 ? 3 + (int)(a->hit * 9) : 0);
     o->next = (o->next + 1) % SCREEN_W;
     o->light = c->beat ? 1.0f : max(0.0f, o->light - dt / 0.2f);
 }
@@ -69,7 +72,8 @@ void overlay_draw(const Overlay *o, const Audio *a, const BeatClock *c,
         fb_rect(fb, SCREEN_W - 28, 4, 24, 24, fade[(int)(o->light * 3 + 0.5f)]);
 
     /* Oldest on the left. White column: detected beat. Cyan on top: beat of
-    ** the clock. Bars: onset. Red: threshold. */
+    ** the clock. Yellow above: treble hit, taller for a harder one. Bars: onset. Red:
+    ** threshold. */
     for (i = 0; i < SCREEN_W; i++)
         top = max(top, max(o->onset[i], o->threshold[i]));
     for (outline = 1; outline >= 0; outline--)
@@ -87,6 +91,9 @@ void overlay_draw(const Overlay *o, const Audio *a, const BeatClock *c,
             if (o->clock[k])
                 fb_rect(fb, left, SCREEN_H - HISTORY_H - 8 - outline, width,
                         6 + 2 * outline, outline ? C64_BLACK : C64_CYAN);
+            if (o->hit[k])
+                fb_rect(fb, left, SCREEN_H - HISTORY_H - 10 - o->hit[k] - outline, width,
+                        o->hit[k] + 2 * outline, outline ? C64_BLACK : C64_YELLOW);
             fb_rect(fb, left, SCREEN_H - 1 - t - outline, width, width,
                     outline ? C64_BLACK : C64_LIGHT_RED);
         }
