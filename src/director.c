@@ -6,13 +6,14 @@
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 3 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 5 },
     { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 4 },
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 3 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
-    { LAYER_MAIN, MAIN_BLINDS, 4 }, { LAYER_MAIN, -1, 1 },
+    { LAYER_MAIN, MAIN_SOLID, 4 }, { LAYER_MAIN, MAIN_KNOT, 5 },
+    { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 3 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
@@ -43,16 +44,17 @@ static int is_allowed(int layer, int effect)
 #define NONE BIT(-1)
 #define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER) | BIT(MAIN_BORDER))
 #define RIBBON BIT(MAIN_KEFRENS) /* covers the lower part of the screen */
+#define KNOT BIT(MAIN_KNOT)
 #define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
 static const int fitting[BACKGROUNDS] = {
-    SOLID | RIBBON | BIT(MAIN_BLINDS) | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
+    SOLID | RIBBON | BIT(MAIN_SOLID) | KNOT | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
     SOLID | RIBBON | BIT(MAIN_STARFIELD), /* plasma */
-    SOLID | BIT(MAIN_BLINDS) | NONE,     /* landscape: has lines of its own */
+    SOLID | BIT(MAIN_SOLID) | KNOT | NONE, /* landscape: has lines of its own */
     SOLID | NONE,                        /* rotozoomer */
-    SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
+    SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
     SOLID | RIBBON | NONE,               /* kaleidoscope */
-    SOLID | BIT(MAIN_BLINDS) | THIN | NONE, /* checkerboard floor */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_BLINDS) | THIN | NONE /* fire */
+    SOLID | BIT(MAIN_SOLID) | KNOT | THIN | NONE, /* checkerboard floor */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | NONE /* fire */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])

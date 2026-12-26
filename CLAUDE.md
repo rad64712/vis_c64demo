@@ -78,7 +78,8 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/effects/screens.c`  boot screen, quiet screen and About page (F1)
 - `src/effects/field.c`  smooth patterns with two dithered colors per 8x8 cell
 - `src/effects/sky.c`    evening sky in raster lines, for the landscape and the floor
-- `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell
+- `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell,
+                    `multicolor_draw` for solid objects with three
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
 - `docs/`           pictures for the README, from `effect_test` (`pair_*.png`, scaled to 2x)
 - `host/host.c`     32-bit test host EXE

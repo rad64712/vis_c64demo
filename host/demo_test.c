@@ -291,7 +291,8 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire" },
-        { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "blinds" },
+        { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
+          "knot" },
         { "sine", "dycp" }, { "scope" }, { "shifter" }
     };
     int i, k;
@@ -563,13 +564,13 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (picture = 0; picture < BACKGROUNDS + 6; picture++) {
-            /* The last six: Kefrens bars, border sprites and rubber blinds, each over
-            ** raster bars and over the tunnel (blinds: the floor). */
+        for (picture = 0; picture < BACKGROUNDS + 8; picture++) {
+            /* The last eight: Kefrens bars, border sprites, solid shapes and ball knot, each over
+            ** raster bars and over the tunnel (solid and knot: the floor). */
             int bars = picture >= BACKGROUNDS, held = 0, most = 0;
-            static const int mains[3] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_BLINDS };
+            static const int mains[4] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT };
             int main = !bars ? -1 : mains[(picture - BACKGROUNDS) / 2];
-            int other = main == MAIN_BLINDS ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
+            int other = main >= MAIN_SOLID ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
             int background = !bars ? picture
                            : (picture - BACKGROUNDS) % 2 ? other : BACKGROUND_RASTER;
             for (seed = 0; seed < 2; seed++) {

@@ -19,7 +19,7 @@ extern const Effect fx_raster, fx_plasma, fx_landscape, fx_rotozoom, fx_tunnel, 
                     fx_floor, fx_fire;
 /* Main */
 extern const Effect fx_chain, fx_starfield, fx_vector, fx_sphere, fx_twister, fx_kefrens,
-                    fx_border, fx_blinds, fx_scope;
+                    fx_border, fx_solid, fx_knot, fx_scope;
 /* Text */
 extern const Effect fx_scroller, fx_dycp;
 

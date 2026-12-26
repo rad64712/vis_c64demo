@@ -34,7 +34,7 @@ static void update(float dt, const Audio *audio)
 
 static void draw(Framebuffer *fb)
 {
-    static const unsigned char light[4] = { 2, 3, 4, 5 }, dark[4] = { 1, 1, 1, 2 };
+    static const unsigned char order[4] = { 1, 5, 3, 7 }; /* eighths */
     const unsigned char *ramp = fb_ramps[s.ramp];
     int y, x;
 
@@ -44,7 +44,10 @@ static void draw(Framebuffer *fb)
         float width = below * 0.95f;  /* of a tile, in pixels */
         float left = s.reach * sinf(s.sway) + 1000 - SCREEN_W / 2 / width;
         int row = (int)(distance + s.travel);
-        int near_by = (int)(below * 4 / (SCREEN_H - HORIZON + 1));
+        /* Brighter towards us. In between, lines of the two nearest colors alternate, so no
+        ** edge runs across the tiles. */
+        float near_by = below / (SCREEN_H - HORIZON), mix = order[y & 3] / 8.0f;
+        int light = (int)(2 + 3 * near_by + mix), dark = max(1, (int)(0.6f + near_by + mix));
         unsigned char *out = &fb->px[SCREEN_Y + y][SCREEN_X];
         int at, step;
         if (width < 5) { /* too small to see */
@@ -54,7 +57,7 @@ static void draw(Framebuffer *fb)
         at = (int)((left - floorf(left / 2) * 2) * 65536);
         step = (int)(65536 / width);
         for (x = 0; x < SCREEN_W; x++) {
-            out[x] = ramp[((at >> 16) + row) & 1 ? light[near_by] : dark[near_by]];
+            out[x] = ramp[((at >> 16) + row) & 1 ? light : dark];
             at += step;
         }
     }

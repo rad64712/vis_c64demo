@@ -7,7 +7,9 @@
 #define CELL 4
 #define GRID_W (SCREEN_W / CELL)
 #define TOP 72                          /* screen line; black above */
-#define GRID_H ((SCREEN_H - TOP) / CELL + 2) /* two rows below the screen feed it */
+#define HIDDEN 5                        /* rows below the screen; the lowest two feed it */
+#define GRID_H ((SCREEN_H - TOP) / CELL + HIDDEN)
+#define LOST 0.12f                      /* so much it cools on its way to the screen */
 #define STEP (1 / 30.0f)
 #define HOTTEST ((FB_RAMP_LEN - 1) * FIELD_STEPS - 1)
 
@@ -27,7 +29,8 @@ static void burn(void)
     for (x = 0; x < GRID_W; x++) {
         float spark = rng_range(&s.rng, 0, 1);
         s.ember[x] += ((spark < 0.6f ? 0 : 2.0f) - s.ember[x]) * 0.25f;
-        s.heat[GRID_H - 1][x] = s.heat[GRID_H - 2][x] = min(1.2f, s.ember[x] * strength * 1.35f);
+        s.heat[GRID_H - 1][x] = s.heat[GRID_H - 2][x] = s.ember[x] > 0.05f
+            ? min(1.2f, s.ember[x] * strength * 1.35f) + LOST : 0;
     }
     for (y = 0; y < GRID_H - 2; y++)
         for (x = 0; x < GRID_W; x++) {

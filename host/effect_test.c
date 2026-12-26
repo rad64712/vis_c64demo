@@ -1,7 +1,6 @@
 /* Tests the effects without Winamp or a window, with constant audio levels and a
 ** beat every 0.48 s. Usage: effect_test [folder for pictures]. Exit code 0: passed. */
 #include "demo.h"
-#include "effects/blinds.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/vector.h"
@@ -457,99 +456,148 @@ static void test_hits(void)
     }
 }
 
-/* The rubber blinds: slats never overlap or leave the screen, however loud and fast the music
-** is. They open with it, a beat runs up from the lowest one, and silence closes them. No 8x8
-** cell of a slat has more than three colors besides the background. */
-static void test_blinds(void)
+/* The solid shapes: in one piece, clear of the edges, and drawn as in multicolor mode. A beat
+** makes them larger for a moment, and all four take turns. */
+static void test_solid(void)
 {
-    static const float gaps_between_beats[] = { 0.06f, 0.2f, 0.35f, 0.5f, 1.0f, 100 };
     static Framebuffer fb;
-    Audio a = make_audio(1, 100);
-    int at[BLINDS_HEIGHT], seed, n, i, x, y, k;
-    int wrong = 0, outside = 0, colors = 0, narrow = 0, widest = 0, open = 0, rise = 0, waves = 0;
-    int thin = BLINDS_HEIGHT, thick = 0;
+    int seed, n, x, y, i, k, colors = 0, narrow = 0, cut = 0, split = 0, hidden = 0, longest = 0;
+    int before = 0, after = 0;
 
     for (seed = 1; seed <= 24; seed++) {
-        float next = 0, period = gaps_between_beats[seed % 6];
-        int low_first = 0, high_first = 0;
-        fx_blinds.init(seed);
-        for (n = 1; n <= 50 * 30; n++) {
-            int silent = n > 50 * 24, sum = 0;
-            a.beat = !silent && n * 0.02f >= next;
-            if (a.beat)
-                next += period;
-            a.bass = silent ? 0 : seed % 4 == 0 ? 1.0f : seed % 4 == 1 ? 0.5f : n / 40 % 2 ? 1.0f : 0;
-            fx_blinds.update(0.02f, &a);
-            blinds_lines(at);
-            outside += at[0] < 0 || at[BLINDS_HEIGHT - 1] >= SCREEN_H;
-            for (i = 1, k = 0; i < BLINDS_HEIGHT; i++) {
-                int gap = at[i] - at[i - 1] - 1;
-                wrong += gap < 0;
-                sum += gap;
-                if (gap > 0) {
-                    if (k && sum > 50) { /* so wide that hardly a gap is closed */
-                        thin = min(thin, i - k);
-                        thick = max(thick, i - k);
-                    }
-                    k = i;
-                }
-            }
-            widest = max(widest, sum);
-            if (n == 50 * 30)
-                open += sum > 0;
-            if (n % 5)
+        Audio a = make_audio(1, 100);
+        int gone = 0;
+        fx_solid.init(seed);
+        for (n = 1; n <= 50 * 40; n++) {
+            int covered = 0, top = -1, bottom = 0, lines = 0;
+            a.bass = n / 200 % 2 ? 1.0f : 0.4f;
+            a.beat = n % (10 + seed) == 0;
+            fx_solid.update(0.02f, &a);
+            if (n % 5 && !a.beat && (n + 1) % (10 + seed))
                 continue;
             fb_set_colors(&fb, C64_BLACK, C64_BLACK);
             fb_clear(&fb);
-            fx_blinds.draw(&fb);
-            for (i = 0; i < BLINDS_HEIGHT; i += 8)
+            fx_solid.draw(&fb);
+            for (y = 0; y < SCREEN_H; y += 8)
                 for (x = 0; x < SCREEN_W; x += 8) {
                     int used = 0, count = 0;
-                    for (y = 0; y < 8; y++)
-                        for (k = 0; k < 8; k++) {
-                            const unsigned char *px = &fb.px[SCREEN_Y + at[i + y]][SCREEN_X + x];
-                            used |= 1 << px[k];
-                            narrow += px[k] != px[k & ~1];
-                        }
+                    for (i = 0; i < 64; i++) {
+                        const unsigned char *px = &fb.px[SCREEN_Y + y + i / 8][SCREEN_X + x];
+                        used |= 1 << px[i % 8];
+                        narrow += px[i % 8] != px[i % 8 & ~1];
+                    }
                     for (k = 0; k < 16; k++)
                         count += k != C64_BLACK && used >> k & 1;
                     colors += count > 3;
                 }
-        }
-        /* One beat after steady bass: when do the lowest and the highest gap open most? */
-        fx_blinds.init(seed);
-        a.bass = 0.6f;
-        for (n = 1; n <= 50 * 10; n++) {
-            static int low, high;
-            a.beat = n == 50 * 8;
-            fx_blinds.update(0.02f, &a);
-            if (n < 50 * 8)
-                continue;
-            blinds_lines(at);
-            i = at[BLINDS_HEIGHT - 1] - at[BLINDS_HEIGHT - 30];
-            if (a.beat || (n < 50 * 8 + 40 && i > low)) {
-                low = i;
-                low_first = n;
+            for (y = 0; y < SCREEN_H; y++) {
+                int here = 0;
+                for (x = 0; x < SCREEN_W; x++)
+                    here += fb.px[SCREEN_Y + y][SCREEN_X + x] != C64_BLACK;
+                cut += here && (y == 0 || y == SCREEN_H - 1);
+                cut += fb.px[SCREEN_Y + y][SCREEN_X] != C64_BLACK
+                     || fb.px[SCREEN_Y + y][SCREEN_X + SCREEN_W - 1] != C64_BLACK;
+                covered += here;
+                if (here) {
+                    top = top < 0 ? y : top;
+                    bottom = y;
+                    lines++;
+                }
             }
-            i = at[29] - at[0];
-            if (a.beat || (n < 50 * 8 + 40 && i > high)) {
-                high = i;
-                high_first = n;
+            split += bottom - top + 1 - lines > 1 && lines; /* a tip may be too thin for a line */
+            if (n % 5 == 0) {
+                gone = covered < 1500 ? gone + 1 : 0;
+                hidden += covered < 1500;
+                longest = max(longest, gone);
             }
+            if (a.beat)
+                after += covered / 1000;
+            else if ((n + 1) % (10 + seed) == 0)
+                before += covered / 1000;
         }
-        waves += high_first > low_first + 5;
-        rise += high_first - low_first;
     }
-    printf("rubber blinds  slats of %d to %d lines, gaps up to %d in all, a beat runs up in %.2f s\n",
-           thin, thick, widest, rise * 0.02 / 24);
-    check(thin <= 3 && thick >= 12, "rubber blinds", "the slats do not vary");
-    check(!wrong, "rubber blinds", "two slats overlap");
-    check(!outside, "rubber blinds", "a slat leaves the screen");
-    check(!open, "rubber blinds", "silence does not close them");
-    check(widest > 40, "rubber blinds", "they hardly open");
-    check(waves == 24, "rubber blinds", "a beat does not run up from the lowest slat");
-    check(!colors, "rubber blinds", "a cell has more than three colors");
-    check(!narrow, "rubber blinds", "a pixel is not double-wide");
+    printf("solid shapes  almost gone for at most %.1f s, %.1f%% of the time; %.0f%% larger on a beat\n",
+           longest * 0.1, hidden * 100.0 / (24 * 400), (after - before) * 100.0 / before);
+    check(!colors, "solid shapes", "a cell has more than three colors");
+    check(!narrow, "solid shapes", "a pixel is not double-wide");
+    check(!cut, "solid shapes", "a shape touches the edge of the screen");
+    check(!split, "solid shapes", "a shape is in pieces");
+    check(longest <= 4, "solid shapes", "the screen stays empty in a change");
+    check(after > before * 1.03, "solid shapes", "a beat does nothing");
+}
+
+/* The ball knot: always whole, and drawn as in multicolor mode. Each beat sends a bright pulse
+** along it, bass makes it larger, and it does not stay the same knot. */
+static void test_knot(void)
+{
+    static Framebuffer fb;
+    int seed, n, x, y, k, colors = 0, narrow = 0, cut = 0, lit = 0, least = SCREEN_W * SCREEN_H;
+    int size[2] = { 0, 0 };
+    LARGE_INTEGER t0, t1, freq;
+    double ms = 0;
+
+    QueryPerformanceFrequency(&freq);
+    for (seed = 1; seed <= 24; seed++) {
+        Audio a = make_audio(1, 100);
+        int white[2] = { 0, 0 };
+        fx_knot.init(seed);
+        for (n = 1; n <= 50 * 40; n++) {
+            int covered = 0, part = n / 200 % 2; /* four seconds of loud bass, then four without */
+            a.bass = part ? 1.0f : 0;
+            a.beat = n % (10 + seed) == 0 && n > 50 * 8; /* up to 270 a minute */
+            fx_knot.update(0.02f, &a);
+            if (n % 10)
+                continue;
+            fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+            fb_clear(&fb);
+            QueryPerformanceCounter(&t0);
+            fx_knot.draw(&fb);
+            QueryPerformanceCounter(&t1);
+            ms += (double)(t1.QuadPart - t0.QuadPart) * 1000 / freq.QuadPart / (24 * 200);
+            for (y = 0; y < SCREEN_H; y += 8)
+                for (x = 0; x < SCREEN_W; x += 8) {
+                    int used = 0, count = 0, i;
+                    for (i = 0; i < 64; i++) {
+                        const unsigned char *px = &fb.px[SCREEN_Y + y + i / 8][SCREEN_X + x];
+                        used |= 1 << px[i % 8];
+                        narrow += px[i % 8] != px[i % 8 & ~1];
+                        covered += px[i % 8] != C64_BLACK;
+                        if (n > 50 * 4 && n <= 50 * 12) /* before the first beat, and after */
+                            white[n > 50 * 8] += px[i % 8] == C64_WHITE;
+                    }
+                    for (k = 0; k < 16; k++)
+                        count += k != C64_BLACK && used >> k & 1;
+                    colors += count > 3;
+                }
+            for (x = 0; x < SCREEN_W; x++)
+                cut += fb.px[SCREEN_Y][SCREEN_X + x] != C64_BLACK
+                     || fb.px[SCREEN_Y + SCREEN_H - 1][SCREEN_X + x] != C64_BLACK;
+            for (y = 0; y < SCREEN_H; y++)
+                cut += fb.px[SCREEN_Y + y][SCREEN_X] != C64_BLACK
+                     || fb.px[SCREEN_Y + y][SCREEN_X + SCREEN_W - 1] != C64_BLACK;
+            least = min(least, covered);
+            if (n % 200 > 100) {
+                int left = SCREEN_W, right = 0;
+                for (y = 0; y < SCREEN_H; y++)
+                    for (x = 0; x < SCREEN_W; x++)
+                        if (fb.px[SCREEN_Y + y][SCREEN_X + x] != C64_BLACK) {
+                            left = min(left, x);
+                            right = max(right, x);
+                        }
+                size[part] += right - left;
+            }
+        }
+        lit += white[1] > white[0] + 1000;
+    }
+    printf("ball knot     covers at least %d%% of the screen, %.0f%% wider with loud bass, "
+           "%.2f ms to draw\n", least * 100 / (SCREEN_W * SCREEN_H),
+           (size[1] - size[0]) * 100.0 / size[0], ms);
+    check(!colors, "ball knot", "a cell has more than three colors");
+    check(!narrow, "ball knot", "a pixel is not double-wide");
+    check(!cut, "ball knot", "it touches the edge of the screen");
+    check(least > SCREEN_W * SCREEN_H / 12, "ball knot", "hardly anything to see");
+    check(size[1] > size[0] * 1.05, "ball knot", "bass does not make it larger");
+    check(lit == 24, "ball knot", "beats send no pulses");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -973,7 +1021,8 @@ int main(int argc, char **argv)
     test_common(&fx_twister, "twister");
     test_common(&fx_kefrens, "kefrens");
     test_common(&fx_border, "border");
-    test_common(&fx_blinds, "blinds");
+    test_common(&fx_solid, "solid");
+    test_common(&fx_knot, "knot");
     test_common(&fx_landscape, "landscape");
     test_common(&fx_dycp, "dycp");
     test_common(&fx_rotozoom, "rotozoom");
@@ -991,7 +1040,8 @@ int main(int argc, char **argv)
     test_morph();
     test_sprites();
     test_border();
-    test_blinds();
+    test_solid();
+    test_knot();
     test_hits();
     test_scope();
     test_scroller(&fx_scroller);

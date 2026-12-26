@@ -19,7 +19,7 @@ static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
     { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
       &fx_fire },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
-      &fx_border, &fx_blinds },
+      &fx_border, &fx_solid, &fx_knot },
     { &fx_scroller, &fx_dycp },
     { &fx_scope },
     { 0 }

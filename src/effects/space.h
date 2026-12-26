@@ -24,4 +24,10 @@ void bitmap_dot(Framebuffer *fb, int x, int y, int size, int color);
 void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int size,
                  int color);
 
+/* Multicolor bitmaps have double-wide pixels and three colors per 8x8 cell besides the
+** background. The pixels are steps of a color ramp, 0: what is behind. Changes them where a
+** cell has too many colors. */
+void multicolor_draw(Framebuffer *fb, unsigned char shade[SCREEN_H][SCREEN_W / 2],
+                     const unsigned char *ramp);
+
 #endif

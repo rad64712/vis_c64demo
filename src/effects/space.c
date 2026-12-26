@@ -1,5 +1,6 @@
 #include "space.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 float space_middle = 90, space_size = 1;
@@ -100,5 +101,49 @@ void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int si
         float part = steps ? (float)i / steps : 0;
         bitmap_dot(fb, (int)floorf(x0 + (x1 - x0) * part), (int)floorf(y0 + (y1 - y0) * part),
                    size, color);
+    }
+}
+
+/* Rare colors give way to the closest of the others until each cell has only three. */
+static void limit_colors(unsigned char *shade, int width)
+{
+    int cell, x, y, k;
+
+    for (cell = 0; cell < width; cell += 4) {
+        int count[FB_RAMP_LEN] = {0}, colors = 0;
+        for (y = 0; y < 8; y++)
+            for (x = cell; x < cell + 4; x++)
+                count[shade[y * width + x]]++;
+        for (k = 1; k < FB_RAMP_LEN; k++)
+            colors += count[k] > 0;
+        for (; colors > 3; colors--) {
+            int rare = 0, to;
+            for (k = 1; k < FB_RAMP_LEN; k++)
+                if (count[k] && (!rare || count[k] < count[rare]))
+                    rare = k;
+            for (k = 1, to = 0; k < FB_RAMP_LEN; k++)
+                if (k != rare && count[k] && (!to || abs(k - rare) < abs(to - rare)))
+                    to = k;
+            for (y = 0; y < 8; y++)
+                for (x = cell; x < cell + 4; x++)
+                    if (shade[y * width + x] == rare)
+                        shade[y * width + x] = (unsigned char)to;
+            count[to] += count[rare];
+            count[rare] = 0;
+        }
+    }
+}
+
+void multicolor_draw(Framebuffer *fb, unsigned char shade[SCREEN_H][SCREEN_W / 2],
+                     const unsigned char *ramp)
+{
+    int x, y;
+
+    for (y = 0; y < SCREEN_H; y++) {
+        if (y % 8 == 0)
+            limit_colors(shade[y], SCREEN_W / 2);
+        for (x = 0; x < SCREEN_W / 2; x++)
+            if (shade[y][x])
+                fb_rect(fb, x * 2, y, 2, 1, ramp[shade[y][x]]);
     }
 }
