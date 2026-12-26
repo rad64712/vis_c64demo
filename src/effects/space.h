@@ -19,8 +19,10 @@ extern float space_middle, space_size;
 ** drawn there. So draw what is near first. Call this once per picture and effect. */
 void bitmap_new_frame(void);
 
-/* Both are clipped to the screen. size: pixels are size * size blocks. */
+/* All are clipped to the screen. size: pixels are size * size blocks. */
 void bitmap_dot(Framebuffer *fb, int x, int y, int size, int color);
+/* A round one with this middle. */
+void bitmap_ball(Framebuffer *fb, int x, int y, int size, int color);
 void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int size,
                  int color);
 

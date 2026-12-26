@@ -80,6 +80,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/effects/chars.c`  character plasma: 40x25 cells with growing shapes
 - `src/effects/city.c`   night city: one tower per frequency band, with its reflection
 - `src/effects/sky.c`    evening sky in raster lines, for the landscape, floor and city
+- `src/effects/dots.c`   dot tunnel: rings around a winding path, so its outside shows too
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell,
                     `multicolor_draw` for solid objects with three
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
@@ -139,4 +140,5 @@ solid shapes instead of the rubber blinds) on 2026-12-25. There is no 1.0.1 rele
 is no current milestone: agree on a plan before starting new work.
 
 1.4.0 is finished but not released: the user is still testing ideas. It has the big scroller,
-glow trails, character plasma, night city, glass ball, portal, melt and the flash checkbox.
+glow trails, character plasma, night city, glass ball, portal, melt, the flash checkbox and
+the dot tunnel.

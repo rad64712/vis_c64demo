@@ -285,10 +285,10 @@ static void test_rotozoom(void)
 static void test_bitmaps(void)
 {
     static Framebuffer fb;
-    static const Effect *const users[] = { &fx_vector, &fx_sphere, &fx_landscape };
+    static const Effect *const users[] = { &fx_vector, &fx_sphere, &fx_landscape, &fx_dots };
     int k, seed, cx, cy, x, y;
 
-    for (k = 0; k < 3; k++) {
+    for (k = 0; k < 4; k++) {
         int wrong = 0, fewest = FB_W * FB_H;
         for (seed = 1; seed <= 30; seed++) {
             int pixels = 0;
@@ -430,13 +430,13 @@ static void test_hits(void)
 {
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
-        &fx_glow, &fx_chars, &fx_city
+        &fx_glow, &fx_chars, &fx_city, &fx_dots
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 9; e++) {
+    for (e = 0; e < 10; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -1197,6 +1197,7 @@ int main(int argc, char **argv)
         test_common(&fx_glow, "glow");
         test_common(&fx_chars, "chars");
         test_common(&fx_city, "city");
+        test_common(&fx_dots, "dots");
         test_common(&fx_big, "big");
         test_raster();
         test_cells();

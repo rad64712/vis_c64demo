@@ -66,6 +66,17 @@ void bitmap_dot(Framebuffer *fb, int x, int y, int size, int color)
             plot(fb, x + dx, y + dy, color);
 }
 
+void bitmap_ball(Framebuffer *fb, int x, int y, int size, int color)
+{
+    int dx, dy;
+    for (dy = 0; dy < size; dy++)
+        for (dx = 0; dx < size; dx++) {
+            int u = 2 * dx + 1 - size, v = 2 * dy + 1 - size; /* half pixels from the middle */
+            if (size < 3 || u * u + v * v <= size * size - 2)
+                plot(fb, x - size / 2 + dx, y - size / 2 + dy, color);
+        }
+}
+
 /* Shortens the line to the part with low <= a <= high; b is the other coordinate. */
 static int clip(float *a0, float *b0, float *a1, float *b1, float low, float high)
 {

@@ -15,6 +15,7 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_BACKGROUND, BACKGROUND_GLOW, L"GlowTrails" },
     { LAYER_BACKGROUND, BACKGROUND_CHARS, L"CharacterPlasma" },
     { LAYER_BACKGROUND, BACKGROUND_CITY, L"NightCity" },
+    { LAYER_BACKGROUND, BACKGROUND_DOTS, L"DotTunnel" },
     { LAYER_MAIN, MAIN_CHAIN, L"SpriteChain" },
     { LAYER_MAIN, MAIN_STARFIELD, L"Starfield" },
     { LAYER_MAIN, MAIN_VECTOR, L"VectorShapes" },

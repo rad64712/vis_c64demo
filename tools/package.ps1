@@ -42,11 +42,13 @@ function Invoke-Checks([string[]]$Commands) {
     if ($failed) { throw "Failed: $($failed -join '; '). See $logs" }
 }
 
-Invoke-Checks 'fb_test', 'effect_test --part 1', 'effect_test --part 2', 'effect_test --part 3'
-Invoke-Checks 'audio_test --part 1 --scale mp3',
-    'audio_test --part 2'
-Invoke-Checks (1..3 | ForEach-Object { "demo_test --part $_" })
-Invoke-Checks (4..7 | ForEach-Object { "demo_test --part $_" })
+# About four at a time: more would only slow each other down, and some measure their speed.
+Invoke-Checks 'effect_test --part 1', 'effect_test --part 2', 'effect_test --part 3',
+    'demo_test --part 11'
+Invoke-Checks 'fb_test', 'audio_test --part 1 --scale mp3', 'audio_test --part 2',
+    'demo_test --part 1', 'demo_test --part 2'
+Invoke-Checks (3..6 | ForEach-Object { "demo_test --part $_" })
+Invoke-Checks (7..10 | ForEach-Object { "demo_test --part $_" })
 Invoke-Checks 'config_test'
 Invoke-Checks 'host --signal silence --frames 40',
     'host --signal quiet --frames 40',

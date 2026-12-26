@@ -1,7 +1,7 @@
 /* Runs the whole demo without Winamp, faster than real time: audio analysis, beat
 ** clock, director, transitions. Checks when and what it changes, and how much it flashes.
 **
-** demo_test [--part 1..7]       with test signals; the parts can run side by side
+** demo_test [--part 1..11]      with test signals; the parts can run side by side
 ** demo_test --wav FILE               with a track
 ** Either with --out FOLDER to save pictures, --list to show each change. */
 #include "audio.h"
@@ -291,7 +291,7 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
-          "glow", "chars", "city" },
+          "glow", "chars", "city", "dots" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
@@ -305,7 +305,9 @@ static void print_used(const Result *r)
     printf("\n");
 }
 
-/* The director alone, for many titles of three minutes each. */
+/* The director alone, for many titles of three minutes each. With fewer, the shares would
+** depend on luck. */
+#define SONGS 400
 static void test_director(void)
 {
     static BeatClock clock;
@@ -317,7 +319,7 @@ static void test_director(void)
 
     audio.energy = 0.6f;
     clock.locked = 1;
-    for (title = 1; title <= 100; title++) {
+    for (title = 1; title <= SONGS; title++) {
         int layers[LAYER_COUNT];
         Decision d;
         director_start(title * 7919u, layers);
@@ -337,11 +339,11 @@ static void test_director(void)
                 shown[i][layers[i] + 1]++;
         }
     }
-    printf("director: %d changes in 100 songs; share of the time:", changes);
+    printf("director: %d changes in %d songs; share of the time:", changes, SONGS);
     for (i = 0; i < LAYER_COUNT; i++) {
         printf(" [");
         for (k = 0; k <= all[i]; k++) {
-            int percent = (int)(shown[i][k] / (100 * 50 * 1.8));
+            int percent = (int)(shown[i][k] / (SONGS * 50 * 1.8));
             printf(k ? " %d" : "none %d,", percent);
             check(k == 0 || percent >= 5, "director", "an effect is hardly ever shown");
             check(i != LAYER_BACKGROUND || percent <= 25, "director",
@@ -354,7 +356,7 @@ static void test_director(void)
     check(!bad, "director", "it combines effects that do not fit");
     check(!wrong, "director", "a change that changes nothing");
     check(!unseen, "director", "the text changes while the rotozoomer hides it");
-    check(changes > 1000, "director", "too few changes");
+    check(changes > 10 * SONGS, "director", "too few changes");
 }
 
 static const unsigned ALL[LAYER_COUNT] = {
@@ -398,15 +400,15 @@ static int all_shown(unsigned b, unsigned m, const unsigned *allowed, const unsi
 
 /* Every selection of backgrounds and main effects that the user can make, with random
 ** others: the director must always end, show only what is allowed, and show all of it
-** that has a partner. There are so many that each quarter is a part of its own. */
-static void test_selections(int quarter)
+** that has a partner. There are so many that each eighth is a part of its own. */
+static void test_selections(int eighth)
 {
     static BeatClock clock;
     static Audio audio;
-    unsigned b, m, rng = 1 + quarter, every = 1u << (BACKGROUNDS - 2);
+    unsigned b, m, rng = 1 + eighth, every = 1u << (BACKGROUNDS - 3);
     int n, i, k, sets = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0, slow = 0, most = 0;
 
-    for (b = max(1, quarter * every); b < (quarter + 1) * every; b++)
+    for (b = max(1, eighth * every); b < (eighth + 1) * every; b++)
         for (m = 0; m <= ALL[1]; m++) {
             unsigned allowed[LAYER_COUNT] = { b, m }, seen[LAYER_COUNT] = {0};
             int layers[LAYER_COUNT];
@@ -738,13 +740,13 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
             wav = argv[++i];
         } else if (!strcmp(argv[i], "--part") && i + 1 < argc
-                   && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '7' && !argv[i + 1][1]) {
+                   && atoi(argv[i + 1]) >= 1 && atoi(argv[i + 1]) <= 11) {
             part = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             folder = argv[++i];
             CreateDirectoryA(folder, NULL);
         } else {
-            fprintf(stderr, "demo_test [--part 1..7 | --wav FILE] [--out FOLDER] [--list]\n");
+            fprintf(stderr, "demo_test [--part 1..11 | --wav FILE] [--out FOLDER] [--list]\n");
             return 2;
         }
     }
@@ -766,7 +768,7 @@ int main(int argc, char **argv)
         test_backgrounds(2, 2);
         test_noisy_scope();
     }
-    for (i = 1; i < 4; i++)
+    for (i = 1; i < 8; i++)
         if (!part || part == 4 + i)
             test_selections(i);
     printf(failures ? "%d check(s) FAILED\n" : "demo_test OK\n", failures);
