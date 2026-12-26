@@ -17,10 +17,10 @@ static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 /* The shifter is no effect of its own: it bends what the others have drawn. */
 static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
     { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
-      &fx_fire },
+      &fx_fire, &fx_glow, &fx_chars, &fx_city },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
       &fx_border, &fx_solid, &fx_knot },
-    { &fx_scroller, &fx_dycp },
+    { &fx_scroller, &fx_dycp, &fx_big },
     { &fx_scope },
     { 0 }
 };
@@ -242,6 +242,8 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
         if (scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR
             || scene->layers[LAYER_BACKGROUND] == BACKGROUND_FIRE)
             space_set_view(62, 0.72f);
+        else if (scene->layers[LAYER_BACKGROUND] == BACKGROUND_CITY)
+            space_set_view(38, 0.45f); /* above the roofs */
         else
             space_set_view(90, 1);
         for (i = 0; i < 4; i++) {

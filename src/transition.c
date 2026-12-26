@@ -65,11 +65,78 @@ static void wipe(Framebuffer *out, const Framebuffer *from, const Framebuffer *t
     }
 }
 
+static void copy_screen(Framebuffer *out, const Framebuffer *in, int x, int y, int w)
+{
+    if (w > 0)
+        memcpy(&out->px[SCREEN_Y + y][SCREEN_X + x], &in->px[SCREEN_Y + y][SCREEN_X + x], w);
+}
+
+/* Half the width of a circle around the middle of the screen, 0 outside of it. */
+static int half_width(float radius, float down)
+{
+    float left = radius * radius - down * down;
+    return radius > 0 && left > 0 ? min(SCREEN_W / 2, (int)sqrtf(left)) : 0;
+}
+
+/* A round portal with a shining rim opens in the middle. The border has one color per line, so
+** each line of it changes when the portal reaches it. */
+static void portal(Framebuffer *out, const Framebuffer *from, const Framebuffer *to,
+                   float part, unsigned seed)
+{
+    enum { RIM = 2 };                       /* pixels of each color */
+    const unsigned char *ramp = fb_ramps[rng_next(&seed) % FB_RAMPS];
+    float corner = hypotf(SCREEN_W / 2, FB_H / 2), shine = RIM * (FB_RAMP_LEN - 1);
+    float radius = part * part * (3 - 2 * part) * (corner + shine + 1) - shine;
+    int y, i;
+
+    for (y = 0; y < FB_H; y++)
+        copy_line(out, radius > hypotf(SCREEN_W / 2, y + 0.5f - FB_H / 2) ? to : from, y);
+    for (y = 0; y < SCREEN_H; y++) {
+        float down = y + 0.5f - SCREEN_H / 2;
+        int half;
+        copy_screen(out, from, 0, y, SCREEN_W);
+        for (i = 1; i < FB_RAMP_LEN; i++) { /* from the dark outside to white inside */
+            half = part > 0 ? half_width(radius + RIM * (FB_RAMP_LEN - i), down) : 0;
+            fb_rect(out, SCREEN_W / 2 - half, y, half * 2, 1, ramp[i]);
+        }
+        half = half_width(radius, down);
+        copy_screen(out, to, SCREEN_W / 2 - half, y, half * 2);
+    }
+}
+
+/* The old picture melts: it runs down in columns, some sooner than others. */
+static void melt(Framebuffer *out, const Framebuffer *from, const Framebuffer *to,
+                 float part, unsigned seed)
+{
+    enum { COLUMN = 8, LATEST = 10 };
+    int x, y, wait = (int)(rng_next(&seed) >> 8) % (LATEST + 1);
+
+    for (y = 0; y < FB_H; y++)
+        copy_line(out, y < part * part * FB_H ? to : from, y);
+    for (x = 0; x < SCREEN_W; x += COLUMN) {
+        /* The neighbours start at about the same time, so tongues form. */
+        float start = 0.035f * wait, t = max(0, part - start) / (1 - 0.035f * LATEST);
+        int down = min(SCREEN_H, (int)(SCREEN_H * t * (0.25f + 0.75f * t)));
+        for (y = 0; y < SCREEN_H; y++)
+            if (y < down)
+                copy_screen(out, to, x, y, COLUMN);
+            else
+                memcpy(&out->px[SCREEN_Y + y][SCREEN_X + x],
+                       &from->px[SCREEN_Y + y - down][SCREEN_X + x], COLUMN);
+        wait += (int)(rng_next(&seed) >> 8) % 5 - 2;
+        wait = max(0, min(wait, LATEST));
+    }
+}
+
 void transition_mix(Framebuffer *out, const Framebuffer *from, const Framebuffer *to,
                     int kind, float part, unsigned seed)
 {
     if (kind == TRANSITION_MOSAIC)
         mosaic(out, from, to, part, seed);
+    else if (kind == TRANSITION_PORTAL)
+        portal(out, from, to, part, seed);
+    else if (kind == TRANSITION_MELT)
+        melt(out, from, to, part, seed);
     else
         wipe(out, from, to, part, seed);
 }

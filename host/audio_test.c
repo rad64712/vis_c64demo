@@ -336,6 +336,87 @@ static void test_hits(double gain, double most_missed)
 
 /* Winamp passes on what the input plugin says about the sound, and some say it wrong. Odd
 ** values must give the same levels as the right ones. */
+/* The frequency bands: a tone belongs in one of them, wherever its phase is and however loud
+** it is. Noise is in all of them, silence in none. */
+static void test_bands(void)
+{
+    static const int rates[] = { 44100, 48000, 22050, 96000 };
+    static unsigned char wave[2][AUDIO_SAMPLES], spectrum[2][AUDIO_BINS];
+    static Audio a;
+    int r, k, i, n, volume, wrong = 0, last = -1;
+    float wobble = 0, least = 1, most = 0;
+    unsigned rng = 1;
+
+    for (r = 0; r < 4; r++) {
+        last = -1;
+        for (k = 0; k < 43; k++)
+            for (volume = 100; volume >= 25; volume -= 75) {
+                double hz = 100 * pow(1.12, k), phase = 0;
+                float low = 1, high = 0;
+                int strongest = 0;
+                if (hz > rates[r] * 0.3 || hz > 12000)
+                    continue;
+                audio_reset(&a);
+                for (n = 0; n < 100; n++) {
+                    for (i = 0; i < AUDIO_SAMPLES; i++)
+                        wave[0][i] = wave[1][i] = (unsigned char)(signed char)
+                            floor(volume * sin(phase + 6.283185307 * hz * i / rates[r]) + 0.5);
+                    phase = n * 0.7; /* any place in the tone */
+                    audio_update(&a, (const unsigned char (*)[AUDIO_BINS])spectrum,
+                                 (const unsigned char (*)[AUDIO_SAMPLES])wave, 2, rates[r], 0.02f);
+                }
+                for (i = 0; i < AUDIO_BANDS; i++)
+                    if (a.band_peak[i] > a.band_peak[strongest])
+                        strongest = i;
+                low = high = a.bands[strongest];
+                for (n = 0; n < 50; n++) {
+                    phase = n * 0.7;
+                    for (i = 0; i < AUDIO_SAMPLES; i++)
+                        wave[0][i] = wave[1][i] = (unsigned char)(signed char)
+                            floor(volume * sin(phase + 6.283185307 * hz * i / rates[r]) + 0.5);
+                    audio_update(&a, (const unsigned char (*)[AUDIO_BINS])spectrum,
+                                 (const unsigned char (*)[AUDIO_SAMPLES])wave, 2, rates[r], 0.02f);
+                    low = min(low, a.bands[strongest]);
+                    high = max(high, a.bands[strongest]);
+                }
+                if (hz > 200) /* the deepest tones are longer than a block */
+                    wobble = max(wobble, high - low);
+                /* A higher tone is never in a lower band, and the volume does not matter. */
+                if (strongest < last || (volume < 100 && strongest != last) || high < 0.8f)
+                    printf("   tone of %.0f Hz at %d Hz, volume %d: band %d (%.2f), before %d (%.2f)\n",
+                           hz, rates[r], volume, strongest, a.band_peak[strongest], last,
+                           last < 0 ? 0 : a.band_peak[last]);
+                wrong += strongest < last || (volume < 100 && strongest != last) || high < 0.8f;
+                last = strongest;
+            }
+        wrong += last < (r == 2 ? 14 : 17);
+    }
+    audio_reset(&a);
+    for (n = 0; n < 200; n++) {
+        for (k = 0; k < 2; k++)
+            for (i = 0; i < AUDIO_SAMPLES; i++) {
+                rng = rng * 1664525u + 1013904223u;
+                wave[k][i] = (unsigned char)(signed char)((int)(rng >> 24) - 128);
+            }
+        audio_update(&a, (const unsigned char (*)[AUDIO_BINS])spectrum,
+                     (const unsigned char (*)[AUDIO_SAMPLES])wave, 2, 44100, 0.02f);
+        for (i = 0; i < AUDIO_BANDS && n > 100; i++)
+            least = min(least, a.bands[i]);
+    }
+    memset(wave, 0, sizeof wave);
+    for (n = 0; n < 200; n++)
+        audio_update(&a, (const unsigned char (*)[AUDIO_BINS])spectrum,
+                     (const unsigned char (*)[AUDIO_SAMPLES])wave, 2, 44100, 0.02f);
+    for (i = 0; i < AUDIO_BANDS; i++)
+        most = max(most, a.bands[i]);
+    printf("bands: %d tones in a wrong band, a steady tone wobbles by %.2f, noise at least %.2f, "
+           "silence at most %.2f\n", wrong, wobble, least, most);
+    if (wrong || wobble > 0.1f || least < 0.15f || most > 0.01f) {
+        printf("FAIL bands\n");
+        failures++;
+    }
+}
+
 static void test_info(void)
 {
     static const struct { int rate, channels, true_rate, true_channels; } said[] = {
@@ -419,6 +500,7 @@ static int suite(int only_scale, int part)
     if (part != 2) {
         test_hits(1, 0.15);
         test_hits(0.2, 0.5);
+        test_bands();
         test_info();
     }
     if (part != 1) {

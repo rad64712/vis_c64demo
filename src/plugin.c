@@ -6,6 +6,7 @@
 #include "dialog.h"
 #include "effects/screens.h"
 #include "fb.h"
+#include "flashguard.h"
 #include "overlay.h"
 #include "recorder.h"
 #include "settings.h"
@@ -270,6 +271,7 @@ static void apply_settings(void)
 {
     settings_load(&g.settings);
     demo_set_options(g.settings.effects, g.settings.boot_screen);
+    flashguard_enable(dialog_limits_flashes());
     if (g.hwnd)
         set_order();
 }

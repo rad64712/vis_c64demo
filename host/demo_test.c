@@ -1,7 +1,7 @@
 /* Runs the whole demo without Winamp, faster than real time: audio analysis, beat
 ** clock, director, transitions. Checks when and what it changes, and how much it flashes.
 **
-** demo_test [--part 1|2|3|4]         with test signals; the parts can run side by side
+** demo_test [--part 1..7]       with test signals; the parts can run side by side
 ** demo_test --wav FILE               with a track
 ** Either with --out FOLDER to save pictures, --list to show each change. */
 #include "audio.h"
@@ -290,10 +290,11 @@ static int same_order(const Result *a, const Result *b)
 static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
-        { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire" },
+        { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
+          "glow", "chars", "city" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot" },
-        { "sine", "dycp" }, { "scope" }, { "shifter" }
+        { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
     };
     int i, k;
     printf("   shown:");
@@ -367,17 +368,45 @@ static int pair_fits(int background, int main)
     return director_fits(layers);
 }
 
+static int has_partner(unsigned backgrounds, int main)
+{
+    int i;
+    for (i = 0; i < BACKGROUNDS; i++)
+        if ((backgrounds >> i & 1) && pair_fits(i, main))
+            return 1;
+    return 0;
+}
+
+/* 1 if all has been seen that can appear with these backgrounds and main effects. */
+static int all_shown(unsigned b, unsigned m, const unsigned *allowed, const unsigned *seen)
+{
+    unsigned text = allowed[LAYER_TEXT];
+    int k;
+    /* The big letters go with neither the rotozoomer nor the city. */
+    if (!(b & ~(1u << BACKGROUND_ROTOZOOM | 1u << BACKGROUND_CITY)))
+        text &= ~(1u << TEXT_BIG);
+    /* The rotozoomer hides the text. */
+    if (seen[LAYER_BACKGROUND] != b
+        || (seen[LAYER_TEXT] != text && b != 1u << BACKGROUND_ROTOZOOM)
+        || seen[LAYER_SHIFTER] != allowed[LAYER_SHIFTER])
+        return 0;
+    for (k = 0; k < MAINS; k++)
+        if ((m >> k & 1) && !(seen[LAYER_MAIN] >> k & 1) && has_partner(b, k))
+            return 0;
+    return 1;
+}
+
 /* Every selection of backgrounds and main effects that the user can make, with random
 ** others: the director must always end, show only what is allowed, and show all of it
-** that has a partner. */
-static void test_selections(void)
+** that has a partner. There are so many that each quarter is a part of its own. */
+static void test_selections(int quarter)
 {
     static BeatClock clock;
     static Audio audio;
-    unsigned b, m, rng = 1;
-    int n, i, k, sets = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0;
+    unsigned b, m, rng = 1 + quarter, every = 1u << (BACKGROUNDS - 2);
+    int n, i, k, sets = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0, slow = 0, most = 0;
 
-    for (b = 1; b <= ALL[0]; b++)
+    for (b = max(1, quarter * every); b < (quarter + 1) * every; b++)
         for (m = 0; m <= ALL[1]; m++) {
             unsigned allowed[LAYER_COUNT] = { b, m }, seen[LAYER_COUNT] = {0};
             int layers[LAYER_COUNT];
@@ -386,7 +415,9 @@ static void test_selections(void)
                 allowed[i] = rng_next(&rng) >> 8 & ALL[i];
             director_allow(allowed);
             director_start(rng_next(&rng), layers);
-            for (n = 0; n < 250; n++) {
+            /* 250 changes, and more only while something has not been shown yet: then it may just
+            ** be bad luck. */
+            for (n = 0; n < 5000 && (n < 250 || !all_shown(b, m, allowed, seen)); n++) {
                 Decision d;
                 for (i = 0; i < LAYER_COUNT; i++)
                     if (layers[i] >= 0) {
@@ -399,24 +430,17 @@ static void test_selections(void)
                 if (d.change)
                     layers[d.layer] = d.effect;
             }
-            /* The rotozoomer hides the text. */
-            missing += seen[LAYER_BACKGROUND] != b
-                || (seen[LAYER_TEXT] != allowed[LAYER_TEXT] && b != 1u << BACKGROUND_ROTOZOOM)
-                || seen[LAYER_SHIFTER] != allowed[LAYER_SHIFTER];
-            for (k = 0; k < MAINS; k++) {
-                int partners = 0;
-                for (i = 0; i < BACKGROUNDS; i++)
-                    partners += (b >> i & 1) && pair_fits(i, k);
-                if (m >> k & 1) {
-                    lonely += !partners;
-                    missing += partners && !(seen[LAYER_MAIN] >> k & 1);
-                }
-            }
+            slow += n > 250;
+            most = max(most, n);
+            missing += !all_shown(b, m, allowed, seen);
+            for (k = 0; k < MAINS; k++)
+                lonely += (m >> k & 1) && !has_partner(b, k);
             sets++;
         }
     director_allow(ALL);
     printf("selections: %d; %d forbidden effects, %d bad pairs, %d effects never shown; "
-           "%d times a main effect had no partner\n", sets, forbidden, bad, missing, lonely);
+           "%d times a main effect had no partner; %d needed more than 250 changes, at most %d\n",
+           sets, forbidden, bad, missing, lonely, slow, most);
     check(!forbidden, "selections", "an effect appears that is not allowed");
     check(!bad, "selections", "effects that do not fit");
     check(!missing, "selections", "an allowed effect never appears");
@@ -688,6 +712,19 @@ static void test_guard(void)
         check(seen.most <= 6, "flash guard", "lets too many flashes through");
         check(hz[k] > 3 || !held, "flash guard", "stops harmless changes");
     }
+
+    /* Turned off, it lets everything through. Turned on again, it works at once. */
+    for (k = 0; k < 2; k++) {
+        flashguard_enable(k);
+        flashguard_reset();
+        for (n = 1, held = 0; n <= 50 * 6; n++) {
+            fb_set_colors(&fb, n / 2 % 2 ? C64_WHITE : C64_BLUE, C64_BLUE);
+            fb_set_colors(&fb, fb.border[0], fb.border[0]);
+            fb_clear(&fb);
+            held += !flashguard_allows(&fb, n * 0.02);
+        }
+        check(k ? held > 50 : !held, "flash guard", "cannot be turned off and on");
+    }
 }
 
 int main(int argc, char **argv)
@@ -701,13 +738,13 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
             wav = argv[++i];
         } else if (!strcmp(argv[i], "--part") && i + 1 < argc
-                   && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '4' && !argv[i + 1][1]) {
+                   && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '7' && !argv[i + 1][1]) {
             part = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
             folder = argv[++i];
             CreateDirectoryA(folder, NULL);
         } else {
-            fprintf(stderr, "demo_test [--part 1|2|3|4 | --wav FILE] [--out FOLDER] [--list]\n");
+            fprintf(stderr, "demo_test [--part 1..7 | --wav FILE] [--out FOLDER] [--list]\n");
             return 2;
         }
     }
@@ -716,7 +753,7 @@ int main(int argc, char **argv)
     if (!part || part == 1) {
         test_guard();
         test_director();
-        test_selections();
+        test_selections(0);
         test_options();
         test_no_beat();
         test_silence();
@@ -729,6 +766,9 @@ int main(int argc, char **argv)
         test_backgrounds(2, 2);
         test_noisy_scope();
     }
+    for (i = 1; i < 4; i++)
+        if (!part || part == 4 + i)
+            test_selections(i);
     printf(failures ? "%d check(s) FAILED\n" : "demo_test OK\n", failures);
     return failures != 0;
 }

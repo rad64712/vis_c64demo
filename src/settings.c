@@ -12,6 +12,9 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_BACKGROUND, BACKGROUND_KALEIDO, L"Kaleidoscope" },
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, L"Floor" },
     { LAYER_BACKGROUND, BACKGROUND_FIRE, L"Fire" },
+    { LAYER_BACKGROUND, BACKGROUND_GLOW, L"GlowTrails" },
+    { LAYER_BACKGROUND, BACKGROUND_CHARS, L"CharacterPlasma" },
+    { LAYER_BACKGROUND, BACKGROUND_CITY, L"NightCity" },
     { LAYER_MAIN, MAIN_CHAIN, L"SpriteChain" },
     { LAYER_MAIN, MAIN_STARFIELD, L"Starfield" },
     { LAYER_MAIN, MAIN_VECTOR, L"VectorShapes" },
@@ -23,6 +26,7 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_MAIN, MAIN_KNOT, L"BallKnot" },
     { LAYER_TEXT, TEXT_SINE, L"SineScroller" },
     { LAYER_TEXT, TEXT_DYCP, L"WaveScroller" },
+    { LAYER_TEXT, TEXT_BIG, L"BigScroller" },
     { LAYER_SCOPE, 0, L"Oscilloscope" },
     { LAYER_SHIFTER, 0, L"LineBending" }
 };

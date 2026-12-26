@@ -6,7 +6,8 @@
 
 #define TRANSITION_SECONDS 1.0f
 
-enum { TRANSITION_MOSAIC, TRANSITION_WIPE, TRANSITION_COUNT };
+enum { TRANSITION_MOSAIC, TRANSITION_WIPE, TRANSITION_PORTAL, TRANSITION_MELT,
+       TRANSITION_COUNT };
 
 /* part goes from 0 (all old) to 1 (all new). */
 void transition_mix(Framebuffer *out, const Framebuffer *from, const Framebuffer *to,

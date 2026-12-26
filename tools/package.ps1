@@ -42,9 +42,11 @@ function Invoke-Checks([string[]]$Commands) {
     if ($failed) { throw "Failed: $($failed -join '; '). See $logs" }
 }
 
-Invoke-Checks 'fb_test', 'effect_test', 'audio_test --part 1 --scale mp3',
+Invoke-Checks 'fb_test', 'effect_test --part 1', 'effect_test --part 2', 'effect_test --part 3'
+Invoke-Checks 'audio_test --part 1 --scale mp3',
     'audio_test --part 2'
-Invoke-Checks (1..4 | ForEach-Object { "demo_test --part $_" })
+Invoke-Checks (1..3 | ForEach-Object { "demo_test --part $_" })
+Invoke-Checks (4..7 | ForEach-Object { "demo_test --part $_" })
 Invoke-Checks 'config_test'
 Invoke-Checks 'host --signal silence --frames 40',
     'host --signal quiet --frames 40',

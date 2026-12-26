@@ -74,6 +74,57 @@ static float bass_strength(const unsigned char waveform[2][AUDIO_SAMPLES], int c
     return sqrtf(sum / blocks) / (float)(len * channels);
 }
 
+/* How strong each frequency band is, from the waveform for the same reason as the bass. Left is
+** the real part and right the imaginary part, so one transform does both. */
+static void measure_bands(Audio *a, const unsigned char waveform[2][AUDIO_SAMPLES], int stereo,
+                          int rate, float dt)
+{
+    enum { N = 512, HALF = N / 2 };
+    /* The first frequencies of the bands, in steps of 86 Hz at 44.1 kHz: up to 14 kHz. */
+    static const short edges[AUDIO_BANDS + 1] = {
+        1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 31, 39, 48, 60, 75, 93, 115, 140, 170
+    };
+    static float cosine[N], sine[N], re[N], im[N];
+    int step = rate / 50000 + 1, n = AUDIO_SAMPLES / step, i, k, size, bit, j;
+
+    if (cosine[0] == 0)
+        for (i = 0; i < N; i++) {
+            cosine[i] = cosf(6.2831853f * i / N);
+            sine[i] = sinf(6.2831853f * i / N);
+        }
+    if (n > N)
+        n = N;
+    for (i = 0, j = 0; i < N; i++) { /* in the order that the transform needs */
+        float window = i < n ? 0.5f - 0.5f * cosf(6.2831853f * (i + 0.5f) / n) : 0;
+        int at = i < n ? i * step : 0;
+        re[j] = window * (signed char)waveform[0][at];
+        im[j] = stereo ? window * (signed char)waveform[1][at] : 0;
+        for (bit = HALF; bit && (j & bit); bit >>= 1)
+            j ^= bit;
+        j |= bit;
+    }
+    for (size = 1; size < N; size *= 2)
+        for (k = 0; k < size; k++) {
+            float c = cosine[k * (HALF / size)], d = -sine[k * (HALF / size)];
+            for (i = k; i < N; i += 2 * size) {
+                float x = re[i + size] * c - im[i + size] * d;
+                float y = re[i + size] * d + im[i + size] * c;
+                re[i + size] = re[i] - x;
+                im[i + size] = im[i] - y;
+                re[i] += x;
+                im[i] += y;
+            }
+        }
+    for (k = 0; k < AUDIO_BANDS; k++) {
+        float power = 0;
+        for (i = edges[k]; i < edges[k + 1]; i++) /* left and right together */
+            power += re[i] * re[i] + im[i] * im[i] + re[N - i] * re[N - i] + im[N - i] * im[N - i];
+        /* A tone gives its amplitude in steps of the 8-bit data. Their noise is about 0.03. */
+        power = sqrtf(power / (2 * (1 + stereo) * (edges[k + 1] - edges[k]))) / (0.25f * n);
+        a->bands[k] = level(&a->band_peak[k], a->bands[k], power, 0.12f, dt);
+    }
+}
+
 /* A treble hit: the edges in the waveform suddenly get steeper. How much counts depends on
 ** how loud the music usually is. edge: average step from one sample to the next. */
 static void detect_hit(Audio *a, float edge, float energy, float dt)
@@ -295,6 +346,7 @@ void audio_update(Audio *a, const unsigned char spectrum[2][AUDIO_BINS],
     a->treble = level(&a->peak[2], a->treble, band_mean(s, mid, treble), 0.1f, dt);
     energy = sqrtf(sum / (AUDIO_SAMPLES * (1 + stereo)));
     a->energy = level(&a->peak[3], a->energy, energy, SILENCE, dt);
+    measure_bands(a, waveform, stereo, rate, dt);
     a->silence = energy < SILENCE ? a->silence + dt : 0;
     a->rise = measure_rise(a, waveform, 1 + stereo, bass, energy, dt);
     find_place(a, waveform, 1 + stereo, energy < SILENCE, dt);

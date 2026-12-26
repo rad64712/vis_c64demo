@@ -162,7 +162,7 @@ static void set_check(HWND dialog, int id, int on)
 static void set_all(HWND dialog, int on)
 {
     static const struct { int first, count; } boxes[] = {
-        { IDC_BACKGROUND, 8 }, { IDC_MAIN, 9 }, { IDC_TEXT, 2 }, { IDC_SCOPE, 1 },
+        { IDC_BACKGROUND, 11 }, { IDC_MAIN, 9 }, { IDC_TEXT, 3 }, { IDC_SCOPE, 1 },
         { IDC_SHIFTER, 1 }
     };
     int i, k;
@@ -294,6 +294,7 @@ static void test_damaged_file(void)
     dialog = open_settings();
     set_all(dialog, -1);
     check(is_checked(dialog, IDC_BOOT_SCREEN) && is_checked(dialog, IDC_KEEP_WINDOW)
+          && is_checked(dialog, IDC_LIMIT_FLASHES)
           && !is_checked(dialog, IDC_ON_TOP), "a damaged file does not give the defaults");
     save_picture(dialog, "settings");
 
@@ -374,6 +375,41 @@ static void test_few_effects(void)
     set_check(dialog, IDC_BOOT_SCREEN, 1);
     finish(dialog, IDOK);
     check(stored("Effects", "Fire") == 1, "nothing is stored after the end of the demo");
+}
+
+/* The flash limit can be turned off, but no file remembers it. */
+static void test_flash_limit(void)
+{
+    char before[4096] = "", after[4096] = "";
+    HWND dialog = open_settings();
+    FILE *f;
+    int i;
+
+    check(is_checked(dialog, IDC_LIMIT_FLASHES), "the flash limit is not on at first");
+    finish(dialog, IDOK);
+    for (i = 0; i < 2; i++) {
+        char *text = i ? after : before;
+        f = fopen(sandbox_ini(), "rb");
+        if (!f)
+            die("no settings file");
+        text[fread(text, 1, sizeof before - 1, f)] = 0;
+        fclose(f);
+        if (i)
+            break;
+        dialog = open_settings();
+        set_check(dialog, IDC_LIMIT_FLASHES, 0);
+        finish(dialog, IDCANCEL);
+        dialog = open_settings();
+        check(is_checked(dialog, IDC_LIMIT_FLASHES), "Cancel turns the flash limit off");
+        set_check(dialog, IDC_LIMIT_FLASHES, 0);
+        finish(dialog, IDOK);
+    }
+    check(before[0] && !strcmp(before, after), "the file remembers the flash limit");
+    close_demo(start_demo()); /* a new window does not bring it back */
+    dialog = open_settings();
+    check(!is_checked(dialog, IDC_LIMIT_FLASHES), "the flash limit does not stay off");
+    set_check(dialog, IDC_LIMIT_FLASHES, 1);
+    finish(dialog, IDOK);
 }
 
 static void test_window_place(void)
@@ -469,10 +505,11 @@ static unsigned __stdcall click_through(void *main_thread)
         { "damaged file, Cancel", test_damaged_file }, { "About page", test_about },
         { "few effects, running demo", test_few_effects },
         { "place of the window", test_window_place },
+        { "flash limit", test_flash_limit },
         { "write protection", test_write_protection }, { "leaks", test_leaks }
     };
     int i;
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < 7; i++) {
         printf("%s\n", tests[i].name);
         fflush(stdout);
         tests[i].run();

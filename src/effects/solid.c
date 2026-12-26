@@ -1,5 +1,5 @@
-/* Solid, dithered objects that turn. Each beat pushes them, and now and then one shrinks away
-** and another one comes. */
+/* Solid, dithered objects that turn, and a ball of glass. Each beat pushes them, and now and then
+** one shrinks away and another one comes. */
 #include "effect.h"
 #include "space.h"
 #include <string.h>
@@ -17,7 +17,7 @@
 #define SHRINK 0.22f         /* seconds */
 #define GROW 0.35f
 
-enum { CUBE, PYRAMID, TORUS, DIAMOND, OBJECTS };
+enum { CUBE, PYRAMID, TORUS, DIAMOND, GLASS, OBJECTS };
 
 static struct {
     float x, y, rate_x, rate_y;
@@ -188,6 +188,69 @@ static void torus(Solid *out, const Rotation *r)
         }
 }
 
+/* Marks a facet of the glass ball: what it puts in place of the bits in mask. */
+static void pane(Solid *out, const Corner c[3], int bits, int mask)
+{
+    float area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[1].y - c[0].y) * (c[2].x - c[0].x);
+    int x0 = max(0, (int)floorf(min(c[0].x, min(c[1].x, c[2].x))));
+    int x1 = min(W - 1, (int)ceilf(max(c[0].x, max(c[1].x, c[2].x))));
+    int y0 = max(0, (int)floorf(min(c[0].y, min(c[1].y, c[2].y))));
+    int y1 = min(H - 1, (int)ceilf(max(c[0].y, max(c[1].y, c[2].y))));
+    int x, y;
+
+    if (fabsf(area) < 1e-4f)
+        return;
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++) {
+            float px = x + 0.5f - c[0].x, py = y + 0.5f - c[0].y;
+            float v = (px * (c[2].y - c[0].y) - py * (c[2].x - c[0].x)) / area;
+            float w = ((c[1].x - c[0].x) * py - (c[1].y - c[0].y) * px) / area;
+            if (v >= -0.001f && w >= -0.001f && v + w <= 1.001f)
+                out->shade[y][x] = (unsigned char)((out->shade[y][x] & ~mask) | bits);
+        }
+}
+
+/* A "glenz" ball: a cube with a low pyramid on each side. Its 24 facets are tinted and clear in
+** turn, and each pixel shows the one in front together with the one behind it. */
+static void glass(Solid *out, const Rotation *r)
+{
+    enum { FRONT_CLEAR = 1, FRONT_TINTED, FRONT, BACK_CLEAR, BACK_TINTED = 8, BACK = 12 };
+    /* [front is tinted][back is tinted] */
+    static const unsigned char shades[2][2] = { { 2, 3 }, { 5, 6 } };
+    static const float turns[5][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } };
+    const float edge = 0.57735f; /* so all corners are on a ball of radius 1 */
+    int side, i, k, x, y;
+
+    for (side = 0; side < 6; side++)
+        for (i = 0; i < 4; i++) {
+            float v[3][3] = {{0}};
+            Corner c[3];
+            int axis = side / 2, sign = side % 2 ? 1 : -1, tinted, front;
+            v[0][axis] = (float)sign;
+            for (k = 0; k < 2; k++) {
+                v[k + 1][axis] = sign * edge;
+                v[k + 1][(axis + 1) % 3] = turns[i + k][0] * edge;
+                v[k + 1][(axis + 2) % 3] = turns[i + k][1] * edge;
+            }
+            for (k = 0; k < 3; k++) {
+                Vec3 corner = { v[k][0], v[k][1], v[k][2] };
+                c[k] = project(rotate(r, corner), 0);
+            }
+            /* Which way round the corners go on the screen tells if we see it from outside. */
+            front = ((c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[1].y - c[0].y) * (c[2].x - c[0].x) > 0)
+                == (sign > 0);
+            tinted = i % 2 == side % 2;
+            pane(out, c, front ? tinted ? FRONT_TINTED : FRONT_CLEAR
+                               : tinted ? BACK_TINTED : BACK_CLEAR, front ? FRONT : BACK);
+        }
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            int bits = out->shade[y][x];
+            if (bits)
+                out->shade[y][x] = shades[(bits & FRONT) == FRONT_TINTED][(bits & BACK) == BACK_TINTED];
+        }
+}
+
 static void draw_object(Solid *out, int object)
 {
     static const Vec3 cube[8] = {
@@ -204,7 +267,8 @@ static void draw_object(Solid *out, int object)
         { cube, { "0123", "4567", "0154", "3267", "0374", "1265" } },
         { pyramid, { "012", "023", "034", "041", "1234" } },
         { NULL },
-        { diamond, { "023", "034", "045", "052", "123", "134", "145", "152" } }
+        { diamond, { "023", "034", "045", "052", "123", "134", "145", "152" } },
+        { NULL }
     };
     Rotation r = rotation(s.x, s.y, 0);
     int i;
@@ -212,6 +276,8 @@ static void draw_object(Solid *out, int object)
     memset(out->shade, 0, sizeof out->shade);
     if (object == TORUS)
         torus(out, &r);
+    else if (object == GLASS)
+        glass(out, &r);
     else
         for (i = 0; shapes[object].faces[i]; i++)
             face(out, &r, shapes[object].corner, shapes[object].faces[i]);

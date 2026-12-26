@@ -1,12 +1,13 @@
 # C64 Demo for Winamp 2
 
 A visualization plugin for Winamp 2.x in the style of Commodore 64 demos, driven by the
-music: raster bars, plasma, tunnel, kaleidoscope, fire, a checkerboard floor, a
-landscape made of the bass, a wall made of the track title, 3D shapes, wireframe
-or solid, a knotted rope of balls, Kefrens bars, sprites that cross the
-border, scrollers and more. Each track loads like a program on a C64, then the demo
-follows the beat and changes one part at a time. Each title gets its own order of effects
-and colors, and always the same as long as you keep your settings.
+music: raster bars, two kinds of plasma, glow trails, tunnel, kaleidoscope, fire, a
+checkerboard floor, a night city that is an equalizer, a landscape made of the bass, a
+wall made of the track title, wireframe, solid and glass 3D shapes, a knotted rope of
+balls, Kefrens bars, sprites that cross the border, small and giant scrollers and more.
+Each track loads like a program on a C64, then the demo follows the beat and changes one
+part at a time. Each title gets its own order of effects and colors, and always the same
+as long as you keep your settings.
 
 <!-- pictures -->
 | | |
@@ -41,7 +42,7 @@ In the Winamp preferences, select the plugin and press Configure. You can choose
 effects may appear, turn off the boot screen, keep the window on top, and decide whether
 it remembers its place. Changes apply at once, even while the demo runs. Some effects
 need a partner: vector shapes and the dot sphere, for example, appear only over raster
-bars, the checkerboard floor or fire.
+bars, the checkerboard floor, fire or the night city.
 
 The settings are in `vis_c64demo.ini` next to the DLL. Delete that file to get the
 defaults back.
@@ -50,6 +51,9 @@ defaults back.
 
 The plugin limits large flashes to three a second, but it is still full of moving
 colors. Please don't use it if you are sensitive to flashing light.
+
+You can turn the limit off in the settings. That lasts until you close Winamp, then the
+limit is on again.
 
 The plugin is tested with Winamp 2.95 on Windows 10. Other versions may work, but nobody
 has tried them yet. It needs no extra runtime files.

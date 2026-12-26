@@ -3,12 +3,12 @@
 
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_SETTINGS DIALOGEX 0, 0, 268, 272
+IDD_SETTINGS DIALOGEX 0, 0, 268, 306
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "C64 Demo Settings"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    GROUPBOX        "Backgrounds", IDC_STATIC, 7, 5, 124, 130
+    GROUPBOX        "Backgrounds", IDC_STATIC, 7, 5, 124, 154
     AUTOCHECKBOX    "&Raster bars", IDC_BACKGROUND+0, 15, 17, 108, 10, WS_GROUP
     AUTOCHECKBOX    "&Plasma", IDC_BACKGROUND+1, 15, 29, 108, 10
     AUTOCHECKBOX    "&Landscape", IDC_BACKGROUND+2, 15, 41, 108, 10
@@ -17,6 +17,9 @@ BEGIN
     AUTOCHECKBOX    "&Kaleidoscope", IDC_BACKGROUND+5, 15, 77, 108, 10
     AUTOCHECKBOX    "&Checkerboard floor", IDC_BACKGROUND+6, 15, 89, 108, 10
     AUTOCHECKBOX    "&Fire", IDC_BACKGROUND+7, 15, 101, 108, 10
+    AUTOCHECKBOX    "&Glow trails", IDC_BACKGROUND+8, 15, 113, 108, 10
+    AUTOCHECKBOX    "Character plasma", IDC_BACKGROUND+9, 15, 125, 108, 10
+    AUTOCHECKBOX    "Night city", IDC_BACKGROUND+10, 15, 137, 108, 10
 
     GROUPBOX        "Main effects", IDC_STATIC, 137, 5, 124, 130
     AUTOCHECKBOX    "&Sprite chain", IDC_MAIN+0, 145, 17, 108, 10, WS_GROUP
@@ -29,25 +32,27 @@ BEGIN
     AUTOCHECKBOX    "Solid shapes", IDC_MAIN+7, 145, 101, 108, 10
     AUTOCHECKBOX    "Ball knot", IDC_MAIN+8, 145, 113, 108, 10
 
-    GROUPBOX        "On top of them", IDC_STATIC, 137, 137, 124, 68
+    GROUPBOX        "On top of them", IDC_STATIC, 137, 137, 124, 80
     AUTOCHECKBOX    "S&ine scroller", IDC_TEXT+0, 145, 149, 108, 10, WS_GROUP
     AUTOCHECKBOX    "Wav&e scroller", IDC_TEXT+1, 145, 161, 108, 10
-    AUTOCHECKBOX    "Oscilloscope", IDC_SCOPE, 145, 173, 108, 10
-    AUTOCHECKBOX    "Line &bending", IDC_SHIFTER, 145, 185, 108, 10
+    AUTOCHECKBOX    "Big scroller", IDC_TEXT+2, 145, 173, 108, 10
+    AUTOCHECKBOX    "Oscilloscope", IDC_SCOPE, 145, 185, 108, 10
+    AUTOCHECKBOX    "Line &bending", IDC_SHIFTER, 145, 197, 108, 10
 
-    LTEXT           "Check at least one background.", IDC_NEEDS_BACKGROUND, 9, 141, 124, 10,
+    LTEXT           "Check at least one background.", IDC_NEEDS_BACKGROUND, 9, 165, 124, 10,
                     NOT WS_VISIBLE
 
-    AUTOCHECKBOX    "Boot scree&n for each new track", IDC_BOOT_SCREEN, 9, 186, 124, 10, WS_GROUP
-    AUTOCHECKBOX    "Alwa&ys on top", IDC_ON_TOP, 9, 198, 124, 10
-    AUTOCHECKBOX    "Re&member window position and size", IDC_KEEP_WINDOW, 9, 210, 160, 10
+    AUTOCHECKBOX    "Boot scree&n for each new track", IDC_BOOT_SCREEN, 9, 198, 124, 10, WS_GROUP
+    AUTOCHECKBOX    "Alwa&ys on top", IDC_ON_TOP, 9, 210, 124, 10
+    AUTOCHECKBOX    "Re&member window position and size", IDC_KEEP_WINDOW, 9, 222, 160, 10
 
-    LTEXT           "Large flashes are limited to three a second, but the demo is still full of moving colors. Please don't use it if you are sensitive to flashing light.",
-                    IDC_STATIC, 9, 227, 250, 18
+    AUTOCHECKBOX    "Limit large flas&hes to three a second", IDC_LIMIT_FLASHES, 9, 234, 250, 10
+    LTEXT           "The limit is on again the next time Winamp starts. Even with it, the demo is full of moving colors. Please don't use it if you are sensitive to flashing light.",
+                    IDC_STATIC, 9, 250, 250, 26
 
-    PUSHBUTTON      "Abo&ut...", IDC_ABOUT, 7, 251, 50, 14, WS_GROUP
-    DEFPUSHBUTTON   "OK", IDOK, 157, 251, 50, 14
-    PUSHBUTTON      "Cancel", IDCANCEL, 211, 251, 50, 14
+    PUSHBUTTON      "Abo&ut...", IDC_ABOUT, 7, 285, 50, 14, WS_GROUP
+    DEFPUSHBUTTON   "OK", IDOK, 157, 285, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 211, 285, 50, 14
 END
 
 /* What Windows shows in the properties of the file. */

@@ -6,6 +6,7 @@
 #define AUDIO_BINS 576
 #define AUDIO_SAMPLES 576
 #define AUDIO_LOOK_BACK 40
+#define AUDIO_BANDS 20
 
 /* Finds the moments when a level suddenly rises. */
 typedef struct {
@@ -28,6 +29,8 @@ typedef struct {
     Onsets kick;                     /* only the deepest, below about 70 Hz. A soft kick under
                                      ** a loud bass line shows only here, but in other music
                                      ** these are bass notes. The beat clock decides. */
+    float bands[AUDIO_BANDS];        /* from deep to high, 0..1, each relative to its own
+                                     ** recent maximum */
     float silence;                   /* seconds since there was any sound */
     float ahead;                     /* seconds this block is early, or late if negative */
     float rise;                      /* how much began to sound, at any frequency */
@@ -36,6 +39,7 @@ typedef struct {
 
     /* internal */
     float peak[4];                   /* recent maximum of each level */
+    float band_peak[AUDIO_BANDS];
     float age;
     float loudness[3];               /* slow logarithms of bass, all and treble */
     unsigned blocks[AUDIO_LOOK_BACK]; /* checksums of the last blocks, a ring */

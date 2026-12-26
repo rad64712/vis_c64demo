@@ -62,7 +62,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/sprite.c`    24x21 sprites, at most 8 per raster line; `src/font.c` 8x8 characters
 - `src/title.c`     track title from Winamp, with a timeout: never use plain SendMessage
 - `src/audio.c`     smoothed bass, mid, treble, energy, beat flag, treble hits (hi-hats and
-                    snares); no Windows calls
+                    snares), 20 frequency bands from the waveform; no Windows calls
 - `src/beatclock.c` learns the tempo and gives steady beats; follows the kick alone if that
                     is steady but hidden under a louder bass line. If one detector (bass,
                     kick, treble) finds nothing, another takes over. If none does for
@@ -73,11 +73,13 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/overlay.c`   debug view of the audio analysis, F9 toggles it
 - `src/recorder.c`  Debug builds: F8 records Winamp's raw data to `%TEMP%`
 - `src/director.c`  decides when to change which layer; draws nothing
-- `src/transition.c` mosaic and raster wipe; `src/shifter.c` bends and tears lines
+- `src/transition.c` mosaic, raster wipe, portal and melt; `src/shifter.c` bends and tears lines
 - `src/flashguard.c` keeps back finished pictures that would flash too often
 - `src/effects/screens.c`  boot screen, quiet screen and About page (F1)
 - `src/effects/field.c`  smooth patterns with two dithered colors per 8x8 cell
-- `src/effects/sky.c`    evening sky in raster lines, for the landscape and the floor
+- `src/effects/chars.c`  character plasma: 40x25 cells with growing shapes
+- `src/effects/city.c`   night city: one tower per frequency band, with its reflection
+- `src/effects/sky.c`    evening sky in raster lines, for the landscape, floor and city
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell,
                     `multicolor_draw` for solid objects with three
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
@@ -103,7 +105,8 @@ Inspect saved frames before claiming that an effect works.
 - 16 fixed colors, per-raster-line color changes, 24x21 sprites, 8x8 character text.
 - Target about 50 fps. All motion uses elapsed time, never frame count.
 - At most three large flashes per second, for all effects together: faster flashing can
-  trigger seizures.
+  trigger seizures. The user can turn this limit off in the settings until Winamp closes; it is
+  never saved, and the effects must keep to it by themselves.
 - Write original graphics, fonts and effects. Do not copy assets from existing demos.
 
 ## Director
@@ -134,3 +137,6 @@ All eight are done. Released on GitHub: 1.0.0 on 2026-12-24; 1.1.0 (Kefrens bars
 fix), 1.2.0 (border sprites, rubber blinds) and 1.3.0 (ball knot, treble hits, M4A timing,
 solid shapes instead of the rubber blinds) on 2026-12-25. There is no 1.0.1 release. There
 is no current milestone: agree on a plan before starting new work.
+
+1.4.0 is finished but not released: the user is still testing ideas. It has the big scroller,
+glow trails, character plasma, night city, glass ball, portal, melt and the flash checkbox.

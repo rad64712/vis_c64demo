@@ -28,10 +28,19 @@ typedef struct {
 } State;
 
 static State state;
+static int off;
 
 void flashguard_reset(void)
 {
     memset(&state, 0, sizeof state);
+}
+
+void flashguard_enable(int on)
+{
+    if (off == !on)
+        return;
+    off = !on;
+    flashguard_reset(); /* what was shown without it does not count */
 }
 
 /* Relative luminance, 0..1. */
@@ -70,6 +79,8 @@ int flashguard_allows(const Framebuffer *fb, double now)
     const float *table = brightness_table();
     int row, column, direction, count[3] = {0};
 
+    if (off)
+        return 1;
     next = state;
     for (row = 0; row < ROWS; row++)
         for (column = 0; column < COLUMNS; column++) {

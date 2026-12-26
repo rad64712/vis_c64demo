@@ -6,16 +6,19 @@
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 5 },
-    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 4 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 6 },
+    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 5 },
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 3 },
+    { LAYER_BACKGROUND, BACKGROUND_GLOW, 4 },
+    { LAYER_BACKGROUND, BACKGROUND_CHARS, 4 }, { LAYER_BACKGROUND, BACKGROUND_CITY, 7 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
-    { LAYER_MAIN, MAIN_TWISTER, 3 }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
-    { LAYER_MAIN, MAIN_SOLID, 4 }, { LAYER_MAIN, MAIN_KNOT, 5 },
+    { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
+    { LAYER_MAIN, MAIN_SOLID, 8 }, { LAYER_MAIN, MAIN_KNOT, 6 },
     { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 3 },
+    { LAYER_TEXT, TEXT_BIG, 3 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 10 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -54,7 +57,10 @@ static const int fitting[BACKGROUNDS] = {
     SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
     SOLID | RIBBON | NONE,               /* kaleidoscope */
     SOLID | BIT(MAIN_SOLID) | KNOT | THIN | NONE, /* checkerboard floor */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | NONE /* fire */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | NONE, /* fire */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* glow trails */
+    SOLID | RIBBON | NONE,               /* character plasma */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | NONE /* night city: the others would hide it */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])
@@ -80,10 +86,20 @@ int director_fits(const int layers[LAYER_COUNT])
     /* Line bending moves the screen but not the border, so it would cut these in two. */
     if (main == MAIN_BORDER && layers[LAYER_SHIFTER] >= 0)
         return 0;
+    /* The rotozoomer hides them anyway, and its text never changes, so from there the city could
+    ** not follow. The big letters cover the lower third, where the city has its water. Over the
+    ** floor and the fire, the thin objects are smaller and further up. */
+    if (layers[LAYER_TEXT] == TEXT_BIG
+        && (layers[LAYER_SCOPE] >= 0 || background == BACKGROUND_CITY
+            || background == BACKGROUND_ROTOZOOM || main == MAIN_SOLID || main == MAIN_KNOT
+            || ((main == MAIN_VECTOR || main == MAIN_SPHERE) && background != BACKGROUND_FLOOR
+                && background != BACKGROUND_FIRE)))
+        return 0;
     /* The oscilloscope needs a simple picture. */
     return layers[LAYER_SCOPE] < 0
         || ((background == BACKGROUND_RASTER || background == BACKGROUND_PLASMA
-             || background == BACKGROUND_TUNNEL || background == BACKGROUND_FIRE)
+             || background == BACKGROUND_TUNNEL || background == BACKGROUND_FIRE
+             || background == BACKGROUND_GLOW)
             && (main == MAIN_CHAIN || main == MAIN_STARFIELD || main == -1));
 }
 
@@ -117,15 +133,17 @@ void director_start(unsigned seed, int layers[LAYER_COUNT])
     if (i == TEXTS)
         layers[LAYER_TEXT] = -1;
     layers[LAYER_SCOPE] = layers[LAYER_SHIFTER] = -1;
-    /* There may be no pair at all, so this must end by itself. */
-    for (i = 0; i < 1000; i++) {
+    /* There may be no pair at all, or none for this text, so this must end by itself. */
+    for (i = 0; i < 2000; i++) {
+        if (i == 1000)
+            layers[LAYER_TEXT] = -1;
         layers[LAYER_BACKGROUND] = (rng_next(&s.rng) >> 8) % BACKGROUNDS;
         layers[LAYER_MAIN] = (rng_next(&s.rng) >> 8) % MAINS;
         if (is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND])
             && is_allowed(LAYER_MAIN, layers[LAYER_MAIN]) && director_fits(layers))
             break;
     }
-    if (i == 1000) {
+    if (i == 2000) {
         layers[LAYER_MAIN] = -1;
         for (i = 1; i < BACKGROUNDS && !is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND]);
              i++)
@@ -192,7 +210,7 @@ static void choose(const int layers[LAYER_COUNT], Decision *out)
     out->change = 1;
     out->layer = s.last_layer = options[pick].layer;
     out->effect = options[pick].effect;
-    out->transition = rng_next(&s.rng) >> 16 & 1 ? TRANSITION_MOSAIC : TRANSITION_WIPE;
+    out->transition = (int)(rng_next(&s.rng) >> 8) % TRANSITION_COUNT;
     out->seed = rng_next(&s.rng);
 }
 

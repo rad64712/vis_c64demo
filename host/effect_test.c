@@ -1,5 +1,7 @@
 /* Tests the effects without Winamp or a window, with constant audio levels and a
-** beat every 0.48 s. Usage: effect_test [folder for pictures]. Exit code 0: passed. */
+** beat every 0.48 s. Exit code 0: passed.
+**
+** effect_test [--part 1|2|3] [folder for pictures]   the parts can run side by side */
 #include "demo.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
@@ -52,6 +54,8 @@ static Audio make_audio(float level, int amplitude)
     for (i = 0; i < AUDIO_SAMPLES; i++)
         wave[0][i] = wave[1][i] = (unsigned char)(signed char)(amplitude * sinf(i * 0.0627f));
     a.bass = a.mid = a.treble = a.energy = level;
+    for (i = 0; i < AUDIO_BANDS; i++)
+        a.bands[i] = level * (0.7f + 0.3f * sinf(i * 1.3f));
     a.waveform = wave;
     a.channels = 2;
     return a;
@@ -157,11 +161,12 @@ static void test_cells(void)
 {
     static Framebuffer fb;
     static const Effect *const users[] = {
-        &fx_plasma, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_fire
+        &fx_plasma, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_fire,
+        &fx_glow, &fx_chars
     };
     int k, seed, cx, cy, x, y;
 
-    for (k = 0; k < 5; k++) {
+    for (k = 0; k < 7; k++) {
         int wrong = 0, most = 0;
         for (seed = 1; seed <= 20; seed++) {
             unsigned all = 0;
@@ -424,13 +429,14 @@ static void test_sprites(void)
 static void test_hits(void)
 {
     static const Effect *const effects[] = {
-        &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp
+        &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
+        &fx_glow, &fx_chars, &fx_city
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 5; e++) {
+    for (e = 0; e < 9; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -457,7 +463,7 @@ static void test_hits(void)
 }
 
 /* The solid shapes: in one piece, clear of the edges, and drawn as in multicolor mode. A beat
-** makes them larger for a moment, and all four take turns. */
+** makes them larger for a moment, and all of them take turns. */
 static void test_solid(void)
 {
     static Framebuffer fb;
@@ -478,6 +484,11 @@ static void test_solid(void)
             fb_set_colors(&fb, C64_BLACK, C64_BLACK);
             fb_clear(&fb);
             fx_solid.draw(&fb);
+            if (seed == 6 && n % 80 == 60 && n < 80 * 12) {
+                char name[32];
+                snprintf(name, sizeof name, "shape_%d", n / 80);
+                save(&fb, name);
+            }
             for (y = 0; y < SCREEN_H; y += 8)
                 for (x = 0; x < SCREEN_W; x += 8) {
                     int used = 0, count = 0;
@@ -659,6 +670,120 @@ static void test_border(void)
     check(!n, "sprites", "the border no longer covers ordinary sprites");
 }
 
+/* The big scroller: on each line a single color, besides the outline and letters that light up.
+** It stays in the lower part of the screen, also with the loudest bass, and a beat lifts it. */
+static void test_big(void)
+{
+    static Framebuffer fb;
+    int seed, n, x, y, wrong = 0, top = SCREEN_H, bottom = 0, most = 0, lifted = 0, beats = 0;
+
+    scroller_set_text("WHQ AMGJ (#$) 0123456789 \"XYZ_");
+    for (seed = 1; seed <= 20; seed++) {
+        Audio a = make_audio(1, 100);
+        int before = 0;
+        fx_big.init(seed);
+        for (n = 1; n <= 50 * 14; n++) {
+            int first = -1, covered = 0;
+            a.beat = n % 40 == 0;
+            fx_big.update(0.02f, &a);
+            if (n % 40 && n % 40 != 9)
+                continue;
+            fb_set_colors(&fb, C64_DARK_GREY, C64_DARK_GREY); /* in none of the ramps used */
+            fb_clear(&fb);
+            fx_big.draw(&fb);
+            for (y = 0; y < SCREEN_H; y++) {
+                unsigned seen = 0;
+                for (x = 0; x < SCREEN_W; x++)
+                    if (fb.px[SCREEN_Y + y][SCREEN_X + x] != C64_DARK_GREY)
+                        seen |= 1u << fb.px[SCREEN_Y + y][SCREEN_X + x];
+                    else
+                        covered--;
+                covered += SCREEN_W;
+                if (!seen)
+                    continue;
+                first = first < 0 ? y : first;
+                bottom = max(bottom, y);
+                seen &= ~1u;
+                wrong += (seen & (seen - 1)) != 0;
+            }
+            most = max(most, covered);
+            if (first < 0) {
+                before = 0;
+                continue;
+            }
+            top = min(top, first);
+            if (n % 40 == 0) {
+                before = first;
+            } else if (before) {
+                lifted += before - first;
+                beats++;
+            }
+        }
+    }
+    printf("big scroller  lines %d to %d, up to %d%% of the screen, a beat lifts it by %.1f lines\n",
+           top, bottom, most * 100 / (SCREEN_W * SCREEN_H), (double)lifted / beats);
+    check(!wrong, "big scroller", "a line has more than one color");
+    check(top >= 96 && bottom < SCREEN_H - 1, "big scroller", "it leaves the lower half");
+    check(lifted > beats * 3, "big scroller", "a beat does nothing");
+    scroller_set_text("HELLO WORLD 1234");
+}
+
+/* The night city: one tower per band, that is as tall as the band is strong. Double-wide pixels
+** and at most three colors per cell besides the sky, and the same in the shifted water. */
+static void test_city(void)
+{
+    static Framebuffer fb;
+    int seed, n, x, y, i, k, colors = 0, narrow = 0, wrong = 0, border = 0, tall[2] = { 0, 0 };
+
+    for (seed = 1; seed <= 20; seed++) {
+        Audio a = make_audio(1, 100);
+        fx_city.init(seed);
+        for (n = 1; n <= 50 * 20; n++) {
+            int band = n / 50 % AUDIO_BANDS;
+            for (i = 0; i < AUDIO_BANDS; i++) /* one is loud, all others are silent */
+                a.bands[i] = i == band ? 1.0f : 0;
+            a.beat = beat_at(n, 50);
+            a.hit = hit_at(n, 50) ? 0.7f : 0;
+            fx_city.update(0.02f, &a);
+            if (n % 10)
+                continue;
+            fb_clear(&fb);
+            fx_city.draw(&fb);
+            for (y = 0; y < SCREEN_H; y += 8)
+                for (x = 0; x < SCREEN_W; x += 8) {
+                    int used = 0, count = 0;
+                    for (i = 0; i < 64; i++) {
+                        int line = SCREEN_Y + y + i / 8;
+                        const unsigned char *px = &fb.px[line][SCREEN_X + x];
+                        if (px[i % 8] != fb.background[line])
+                            used |= 1 << px[i % 8];
+                        narrow += y >= 40 && y < 136 && px[i % 8] != px[i % 8 & ~1];
+                    }
+                    for (k = 0; k < 16; k++)
+                        count += used >> k & 1;
+                    colors += count > 3;
+                }
+            for (y = 0; y < FB_H; y++)
+                border += fb.px[y][0] != fb.border[y] || fb.px[y][FB_W - 1] != fb.border[y];
+            if (n % 50 < 40) /* the last one has not come down yet */
+                continue;
+            for (i = 0; i < AUDIO_BANDS; i++) {
+                for (y = 40; fb.px[SCREEN_Y + y][SCREEN_X + i * 16 + 4]
+                             == fb.background[SCREEN_Y + y]; y++)
+                    ;
+                tall[i == band] += 136 - y;
+                wrong += i == band ? y > 60 : y < 90;
+            }
+        }
+    }
+    printf("night city     a loud band is %d lines tall, a silent one %d; %d cells with more than "
+           "three colors\n", tall[1] / 400, tall[0] / 400 / (AUDIO_BANDS - 1), colors);
+    check(!colors, "night city", "a cell has more than three colors");
+    check(!narrow, "night city", "a pixel is not double-wide");
+    check(!wrong, "night city", "a tower does not follow its band");
+    check(!border, "night city", "the border does not match its lines");
+}
+
 /* Counts the screen rows and columns that contain part of a trace. */
 static void test_scope(void)
 {
@@ -710,7 +835,7 @@ static void test_scroller(const Effect *e)
         fb_set_colors(&empty, C64_LIGHT_BLUE, C64_BLUE);
         fb_clear(&empty);
         fb_cover_border(&empty);
-        for (n = 0; n < 60 * 25; n++) { /* long enough for 255 letters to pass */
+        for (n = 0; n < 60 * 45; n++) { /* long enough for 255 letters to pass */
             e->update(0.04f, &a);
             if (n % 10 == 0) {
                 draw_effect(e, &fb);
@@ -877,6 +1002,23 @@ static void test_transitions(void)
                 }
             }
     check(!wrong, "transitions", "another color fills the space around the picture");
+
+    /* Each begins with all of the old picture and ends with all of the new one. */
+    run_effect(&fx_plasma, 3, 50, 4, &from);
+    run_effect(&fx_floor, 3, 50, 4, &to);
+    for (kind = 0; kind < TRANSITION_COUNT; kind++)
+        for (seed = 1; seed <= 10; seed++) {
+            transition_mix(&fb, &from, &to, kind, 0, seed);
+            check(!differing_pixels(&fb, &from), "transitions", "one begins too early");
+            transition_mix(&fb, &from, &to, kind, 1, seed);
+            check(!differing_pixels(&fb, &to), "transitions", "one ends too late");
+            for (n = 1; n <= 5 && seed == 1; n++) {
+                char name[32];
+                transition_mix(&fb, &from, &to, kind, n / 6.0f, seed);
+                snprintf(name, sizeof name, "transition_%d_%d", kind, n);
+                save(&fb, name);
+            }
+        }
 }
 
 static void run_demo(Audio *a, BeatClock *clock, const char *title, float seconds)
@@ -970,7 +1112,7 @@ static void save_pairs(void)
             layers[LAYER_MAIN] = m;
             if (!director_fits(layers))
                 continue;
-            t = pairs++ % TEXTS;
+            t = pairs++ % 2;
             demo_init();
             demo_start("C64 DEMO FOR WINAMP"); /* the README shows some of them */
             demo_change_now();
@@ -984,6 +1126,16 @@ static void save_pairs(void)
             demo_draw(&fb);
             snprintf(name, sizeof name, "pair_%d_%d", b, m + 1);
             save(&fb, name);
+            layers[LAYER_TEXT] = TEXT_BIG;
+            if (director_fits(layers)) {
+                demo_set_layer(LAYER_TEXT, TEXT_BIG);
+                for (n = 1; n <= 50 * 4; n++)
+                    demo_update(0.02f, &a, &clock);
+                demo_draw(&fb);
+                snprintf(name, sizeof name, "big_%d_%d", b, m + 1);
+                save(&fb, name);
+            }
+            layers[LAYER_TEXT] = 0;
         }
     printf("%d pairs of background and main effect\n", pairs);
 }
@@ -1006,53 +1158,76 @@ static void save_font(void)
 
 int main(int argc, char **argv)
 {
-    if (argc > 1) {
-        folder = argv[1];
-        CreateDirectoryA(folder, NULL);
+    int i, part = 0;
+
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--part") && i + 1 < argc && argv[i + 1][0] >= '1'
+            && argv[i + 1][0] <= '3' && !argv[i + 1][1]) {
+            part = atoi(argv[++i]);
+        } else if (argv[i][0] != '-' && !folder) {
+            folder = argv[i];
+            CreateDirectoryA(folder, NULL);
+        } else {
+            fprintf(stderr, "effect_test [--part 1|2|3] [folder for pictures]\n");
+            return 2;
+        }
     }
     scroller_set_text("HELLO WORLD 1234");
-    test_common(&fx_raster, "raster");
-    test_common(&fx_plasma, "plasma");
-    test_common(&fx_chain, "chain");
-    test_common(&fx_starfield, "starfield");
-    test_common(&fx_scroller, "scroller");
-    test_common(&fx_vector, "vector");
-    test_common(&fx_sphere, "sphere");
-    test_common(&fx_twister, "twister");
-    test_common(&fx_kefrens, "kefrens");
-    test_common(&fx_border, "border");
-    test_common(&fx_solid, "solid");
-    test_common(&fx_knot, "knot");
-    test_common(&fx_landscape, "landscape");
-    test_common(&fx_dycp, "dycp");
-    test_common(&fx_rotozoom, "rotozoom");
-    test_common(&fx_tunnel, "tunnel");
-    test_common(&fx_kaleido, "kaleido");
-    test_common(&fx_floor, "floor");
-    test_common(&fx_fire, "fire");
-    test_common(&fx_scope, "scope");
-    test_raster();
-    test_cells();
-    test_floor();
-    test_kefrens();
-    test_rotozoom();
-    test_bitmaps();
-    test_morph();
-    test_sprites();
-    test_border();
-    test_solid();
-    test_knot();
-    test_hits();
-    test_scope();
-    test_scroller(&fx_scroller);
-    test_scroller(&fx_dycp);
-    test_titles();
-    test_screens();
-    test_shifter();
-    test_transitions();
-    test_demo();
-    save_pairs();
-    save_font();
+    if (!part || part == 1) {
+        test_common(&fx_raster, "raster");
+        test_common(&fx_plasma, "plasma");
+        test_common(&fx_chain, "chain");
+        test_common(&fx_starfield, "starfield");
+        test_common(&fx_scroller, "scroller");
+        test_common(&fx_vector, "vector");
+        test_common(&fx_sphere, "sphere");
+        test_common(&fx_twister, "twister");
+        test_common(&fx_kefrens, "kefrens");
+        test_common(&fx_border, "border");
+        test_common(&fx_solid, "solid");
+        test_common(&fx_knot, "knot");
+        test_common(&fx_landscape, "landscape");
+        test_common(&fx_dycp, "dycp");
+        test_common(&fx_rotozoom, "rotozoom");
+        test_common(&fx_tunnel, "tunnel");
+        test_common(&fx_kaleido, "kaleido");
+        test_common(&fx_floor, "floor");
+        test_common(&fx_fire, "fire");
+        test_common(&fx_scope, "scope");
+        test_common(&fx_glow, "glow");
+        test_common(&fx_chars, "chars");
+        test_common(&fx_city, "city");
+        test_common(&fx_big, "big");
+        test_raster();
+        test_cells();
+        test_floor();
+    }
+    if (!part || part == 2) {
+        test_kefrens();
+        test_border();
+        test_solid();
+        test_knot();
+        test_city();
+    }
+    if (!part || part == 3) {
+        test_rotozoom();
+        test_bitmaps();
+        test_morph();
+        test_sprites();
+        test_hits();
+        test_scope();
+        test_scroller(&fx_scroller);
+        test_scroller(&fx_dycp);
+        test_scroller(&fx_big);
+        test_big();
+        test_titles();
+        test_screens();
+        test_shifter();
+        test_transitions();
+        test_demo();
+        save_pairs();
+        save_font();
+    }
     printf(failures ? "%d check(s) FAILED\n" : "effect_test OK\n", failures);
     return failures != 0;
 }

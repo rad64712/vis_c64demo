@@ -11,6 +11,7 @@ extern IMAGE_DOS_HEADER __ImageBase;
 
 /* Dialogs run on Winamp's main thread, one at a time. The demo's thread never comes here. */
 static Settings settings;
+static volatile LONG limit_flashes = 1; /* not one of the stored settings */
 static Framebuffer about_page;
 static DWORD about_pixels[FB_W * FB_H];
 
@@ -94,6 +95,7 @@ static void to_boxes(HWND hwnd)
     CheckDlgButton(hwnd, IDC_BOOT_SCREEN, settings.boot_screen);
     CheckDlgButton(hwnd, IDC_ON_TOP, settings.on_top);
     CheckDlgButton(hwnd, IDC_KEEP_WINDOW, settings.keep_window);
+    CheckDlgButton(hwnd, IDC_LIMIT_FLASHES, limit_flashes);
 }
 
 static void from_boxes(HWND hwnd)
@@ -133,15 +135,22 @@ static INT_PTR CALLBACK settings_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         EndDialog(hwnd, 0);
     } else if (id == IDOK && IsWindowEnabled(GetDlgItem(hwnd, IDOK))) {
         from_boxes(hwnd);
-        if (settings_save(&settings))
+        if (settings_save(&settings)) {
+            limit_flashes = IsDlgButtonChecked(hwnd, IDC_LIMIT_FLASHES) != 0;
             EndDialog(hwnd, 1);
-        else
+        } else {
             MessageBoxA(hwnd, "The settings could not be saved. Is vis_c64demo.ini in the "
                         "Plugins folder write-protected?", "C64 Demo", MB_OK | MB_ICONWARNING);
+        }
     } else {
         return FALSE;
     }
     return TRUE;
+}
+
+int dialog_limits_flashes(void)
+{
+    return limit_flashes;
 }
 
 int dialog_settings(HWND parent)
@@ -149,7 +158,7 @@ int dialog_settings(HWND parent)
     HMODULE self;
 
     /* If the demo ends meanwhile, Winamp may free the DLL. This keeps it loaded, because
-    ** this very function still has to return. */
+    ** this very function still has to return, and limit_flashes must last. */
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                        (LPCSTR)&__ImageBase, &self);
     settings_load(&settings);
