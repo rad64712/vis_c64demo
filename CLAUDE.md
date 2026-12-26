@@ -137,9 +137,7 @@ Inspect saved frames before claiming that an effect works.
 
 All eight are done. Released on GitHub: 1.0.0 on 2026-12-24; 1.1.0 (Kefrens bars, M4A crash
 fix), 1.2.0 (border sprites, rubber blinds) and 1.3.0 (ball knot, treble hits, M4A timing,
-solid shapes instead of the rubber blinds) on 2026-12-25. There is no 1.0.1 release. There
-is no current milestone: agree on a plan before starting new work.
-
-1.4.0 is finished but not released: the user is still testing ideas. It has the big scroller,
-glow trails, character plasma, night city, glass ball, portal, melt, the flash checkbox,
-the dot tunnel and the interference circles.
+solid shapes instead of the rubber blinds) on 2026-12-25; 1.4.0 (big scroller, glow trails,
+character plasma, night city, dot tunnel, interference circles, glass ball, portal, melt, the
+flash checkbox) on 2026-12-26. There is no 1.0.1 release. There is no current milestone: agree
+on a plan before starting new work.
