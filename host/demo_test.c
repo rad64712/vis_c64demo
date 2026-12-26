@@ -291,7 +291,7 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
-          "glow", "chars", "city", "dots" },
+          "glow", "chars", "city", "dots", "moire" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }

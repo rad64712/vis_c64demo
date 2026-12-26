@@ -162,11 +162,11 @@ static void test_cells(void)
     static Framebuffer fb;
     static const Effect *const users[] = {
         &fx_plasma, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_fire,
-        &fx_glow, &fx_chars
+        &fx_glow, &fx_chars, &fx_moire
     };
     int k, seed, cx, cy, x, y;
 
-    for (k = 0; k < 7; k++) {
+    for (k = 0; k < 8; k++) {
         int wrong = 0, most = 0;
         for (seed = 1; seed <= 20; seed++) {
             unsigned all = 0;
@@ -430,13 +430,13 @@ static void test_hits(void)
 {
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
-        &fx_glow, &fx_chars, &fx_city, &fx_dots
+        &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 10; e++) {
+    for (e = 0; e < 11; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -1198,6 +1198,7 @@ int main(int argc, char **argv)
         test_common(&fx_chars, "chars");
         test_common(&fx_city, "city");
         test_common(&fx_dots, "dots");
+        test_common(&fx_moire, "moire");
         test_common(&fx_big, "big");
         test_raster();
         test_cells();

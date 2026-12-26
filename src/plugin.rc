@@ -8,7 +8,7 @@ STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "C64 Demo Settings"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    GROUPBOX        "Backgrounds", IDC_STATIC, 7, 5, 124, 166
+    GROUPBOX        "Backgrounds", IDC_STATIC, 7, 5, 124, 178
     AUTOCHECKBOX    "&Raster bars", IDC_BACKGROUND+0, 15, 17, 108, 10, WS_GROUP
     AUTOCHECKBOX    "&Plasma", IDC_BACKGROUND+1, 15, 29, 108, 10
     AUTOCHECKBOX    "&Landscape", IDC_BACKGROUND+2, 15, 41, 108, 10
@@ -21,6 +21,7 @@ BEGIN
     AUTOCHECKBOX    "Character plasma", IDC_BACKGROUND+9, 15, 125, 108, 10
     AUTOCHECKBOX    "Night city", IDC_BACKGROUND+10, 15, 137, 108, 10
     AUTOCHECKBOX    "Dot tunnel", IDC_BACKGROUND+11, 15, 149, 108, 10
+    AUTOCHECKBOX    "Interference circles", IDC_BACKGROUND+12, 15, 161, 108, 10
 
     GROUPBOX        "Main effects", IDC_STATIC, 137, 5, 124, 130
     AUTOCHECKBOX    "&Sprite chain", IDC_MAIN+0, 145, 17, 108, 10, WS_GROUP
@@ -40,7 +41,7 @@ BEGIN
     AUTOCHECKBOX    "Oscilloscope", IDC_SCOPE, 145, 185, 108, 10
     AUTOCHECKBOX    "Line &bending", IDC_SHIFTER, 145, 197, 108, 10
 
-    LTEXT           "Check at least one background.", IDC_NEEDS_BACKGROUND, 9, 177, 124, 10,
+    LTEXT           "Check at least one background.", IDC_NEEDS_BACKGROUND, 9, 186, 124, 10,
                     NOT WS_VISIBLE
 
     AUTOCHECKBOX    "Boot scree&n for each new track", IDC_BOOT_SCREEN, 9, 198, 124, 10, WS_GROUP

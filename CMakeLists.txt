@@ -39,7 +39,7 @@ set(DEMO_SOURCES
     src/effects/solid.c src/effects/space.c src/effects/space.h src/effects/vector.h
     src/effects/field.c src/effects/field.h src/effects/sky.c src/effects/sky.h
     src/effects/big.c src/effects/border.c src/effects/chain.c src/effects/chars.c src/effects/city.c src/effects/dots.c src/effects/dycp.c src/effects/fire.c src/effects/floor.c
-    src/effects/glow.c src/effects/kaleido.c src/effects/kefrens.c src/effects/knot.c src/effects/landscape.c src/effects/rotozoom.c
+    src/effects/glow.c src/effects/kaleido.c src/effects/kefrens.c src/effects/knot.c src/effects/landscape.c src/effects/moire.c src/effects/rotozoom.c
     src/effects/tunnel.c
     src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
     src/effects/twister.c src/effects/vector.c

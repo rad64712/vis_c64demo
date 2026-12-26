@@ -8,10 +8,10 @@ static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
     { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 14 },
     { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 6 },
-    { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 2.5f },
+    { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 2.8f },
     { LAYER_BACKGROUND, BACKGROUND_GLOW, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_CHARS, 4 }, { LAYER_BACKGROUND, BACKGROUND_CITY, 8 },
-    { LAYER_BACKGROUND, BACKGROUND_DOTS, 8 },
+    { LAYER_BACKGROUND, BACKGROUND_CHARS, 6.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 9 },
+    { LAYER_BACKGROUND, BACKGROUND_DOTS, 9 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 13 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
@@ -19,7 +19,7 @@ static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_TEXT, TEXT_BIG, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 10 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 15 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -62,7 +62,8 @@ static const int fitting[BACKGROUNDS] = {
     SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* glow trails */
     SOLID | RIBBON | NONE,               /* character plasma */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | NONE, /* night city: the others would hide it */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE /* dot tunnel: other dots would get lost */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE, /* dot tunnel: other dots would get lost */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | NONE /* interference circles: busy enough */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])
