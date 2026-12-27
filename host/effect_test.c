@@ -3,6 +3,7 @@
 **
 ** effect_test [--part 1|2|3] [folder for pictures]   the parts can run side by side */
 #include "demo.h"
+#include "effects/disco.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/vector.h"
@@ -431,13 +432,13 @@ static void test_hits(void)
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
         &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-        &fx_wormhole
+        &fx_wormhole, &fx_disco
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 12; e++) {
+    for (e = 0; e < 13; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -667,6 +668,87 @@ static void test_wormhole(void)
     check(!narrow, "wormhole", "a pixel is not double-wide");
     check(least > 1000, "wormhole", "a beat does nothing");
     check(hole[1] > hole[0] * 1.1, "wormhole", "the bass does not widen the throat");
+}
+
+/* The disco ball in each place: no raster line needs more than eight sprites, the ball is drawn
+** as in multicolor mode, a beat shows, and the floor's light stays on the floor. */
+static void test_disco(void)
+{
+    static const char *const names[DISCO_PLACES] = { "wall", "floor", "funnel", "roofs" };
+    static Framebuffer fb, beat[2];
+    int p, seed, n, x, y, i, k, dropped = 0, colors = 0, narrow = 0, astray = 0;
+    float ball_x, ball_y;
+
+    for (p = 0; p < DISCO_PLACES; p++) {
+        int least = FB_W * FB_H, lit = 0, pictures = 0;
+        for (seed = 1; seed <= 12; seed++) {
+            Audio a = make_audio(1, 100);
+            fx_disco.init(seed);
+            fx_wormhole.init(seed);
+            for (n = 1; n <= 50 * 30; n++) {
+                a.bass = n / 200 % 2 ? 1.0f : 0;
+                a.beat = n % (10 + seed) == 0;
+                a.hit = n % 7 == 0 ? 0.7f : 0;
+                fx_disco.update(0.02f, &a);
+                fx_wormhole.update(0.02f, &a);
+                if (n % 3)
+                    continue;
+                fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+                fb_clear(&fb);
+                sprite_new_frame();
+                disco_set_place(p);
+                fx_disco.draw(&fb);
+                dropped += sprite_lines_dropped();
+                pictures++;
+                disco_middle(&ball_x, &ball_y);
+                for (y = 0; y < SCREEN_H; y++)
+                    for (x = 0; x < SCREEN_W; x++) {
+                        int on = fb.px[SCREEN_Y + y][SCREEN_X + x] != C64_BLACK;
+                        int aside = fabs(x - ball_x) > 50;
+                        lit += on && (aside || y > 110);
+                        astray += p == DISCO_FLOOR && on && aside && y < 112;
+                    }
+            }
+            for (k = 0; k < 2; k++) { /* the same moment without and with a beat before it */
+                fx_disco.init(seed);
+                for (n = 1; n <= 110; n++) {
+                    a.beat = k && n == 105;
+                    a.hit = 0;
+                    fx_disco.update(0.02f, &a);
+                }
+                draw_effect(&fx_disco, &beat[k]);
+            }
+            least = min(least, differing_pixels(&beat[0], &beat[1]));
+            disco_middle(&ball_x, &ball_y);
+            for (y = (int)ball_y / 8 * 8 - 8; y < (int)ball_y / 8 * 8 + 8; y += 8)
+                for (x = (int)ball_x / 8 * 8 - 8; x < (int)ball_x / 8 * 8 + 16; x += 8) {
+                    int used = 0, count = 0;
+                    for (i = 0; i < 64; i++) {
+                        const unsigned char *px = &beat[1].px[SCREEN_Y + y + i / 8][SCREEN_X + x];
+                        used |= 1 << px[i % 8];
+                        narrow += px[i % 8] != px[i % 8 & ~1];
+                    }
+                    for (k = 0; k < 16; k++)
+                        count += used >> k & 1;
+                    colors += count > 3;
+                }
+            if (seed == 1) {
+                char name[32];
+                snprintf(name, sizeof name, "disco_%s", names[p]);
+                save(&fb, name);
+            }
+        }
+        printf("disco ball     %-6s %d pixels of light, a beat changes at least %d\n", names[p],
+               lit / pictures, least);
+        check(lit / pictures > 400, "disco ball", "there is hardly any light");
+        check(least > 300, "disco ball", "a beat does nothing");
+    }
+    disco_set_place(DISCO_WALL);
+    printf("disco ball     %d sprite lines left out\n", dropped);
+    check(!dropped, "disco ball", "more than 8 sprites on a raster line");
+    check(!colors, "disco ball", "a cell of the ball has more than three colors");
+    check(!narrow, "disco ball", "a pixel of the ball is not double-wide");
+    check(!astray, "disco ball", "the floor's light is not on the floor");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -1244,6 +1326,7 @@ int main(int argc, char **argv)
         test_common(&fx_border, "border");
         test_common(&fx_solid, "solid");
         test_common(&fx_knot, "knot");
+        test_common(&fx_disco, "disco");
         test_common(&fx_landscape, "landscape");
         test_common(&fx_dycp, "dycp");
         test_common(&fx_rotozoom, "rotozoom");
@@ -1268,6 +1351,7 @@ int main(int argc, char **argv)
         test_border();
         test_solid();
         test_wormhole();
+        test_disco();
         test_knot();
         test_city();
     }

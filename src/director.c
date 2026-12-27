@@ -6,21 +6,21 @@
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 6 }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 17 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 4.5f }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 17 },
     { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 6 },
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 2.4f },
-    { LAYER_BACKGROUND, BACKGROUND_GLOW, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_CHARS, 6.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 9 },
+    { LAYER_BACKGROUND, BACKGROUND_GLOW, 3.3f },
+    { LAYER_BACKGROUND, BACKGROUND_CHARS, 6.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 7.5f },
     { LAYER_BACKGROUND, BACKGROUND_DOTS, 9 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 17 },
-    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 11 },
+    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 8 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
-    { LAYER_MAIN, MAIN_SOLID, 12 }, { LAYER_MAIN, MAIN_KNOT, 6 },
+    { LAYER_MAIN, MAIN_SOLID, 12 }, { LAYER_MAIN, MAIN_KNOT, 6 }, { LAYER_MAIN, MAIN_DISCO, 3.2f },
     { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_TEXT, TEXT_BIG, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 15 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 20 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -50,22 +50,23 @@ static int is_allowed(int layer, int effect)
 #define SOLID (BIT(MAIN_CHAIN) | BIT(MAIN_TWISTER) | BIT(MAIN_BORDER))
 #define RIBBON BIT(MAIN_KEFRENS) /* covers the lower part of the screen */
 #define KNOT BIT(MAIN_KNOT)
+#define DISCO BIT(MAIN_DISCO) /* its light gets lost in full-screen patterns, and it is no dot */
 #define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
 static const int fitting[BACKGROUNDS] = {
-    SOLID | RIBBON | BIT(MAIN_SOLID) | KNOT | BIT(MAIN_STARFIELD) | THIN, /* raster bars */
+    SOLID | RIBBON | BIT(MAIN_SOLID) | KNOT | BIT(MAIN_STARFIELD) | THIN | DISCO, /* raster bars */
     SOLID | RIBBON | BIT(MAIN_STARFIELD), /* plasma */
-    SOLID | BIT(MAIN_SOLID) | KNOT | NONE, /* landscape: has lines of its own */
+    SOLID | BIT(MAIN_SOLID) | KNOT | DISCO | NONE, /* landscape: has lines of its own */
     SOLID | NONE,                        /* rotozoomer */
-    SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | NONE, /* tunnel */
+    SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | DISCO | NONE, /* tunnel */
     SOLID | RIBBON | NONE,               /* kaleidoscope */
-    SOLID | BIT(MAIN_SOLID) | KNOT | THIN | NONE, /* checkerboard floor */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | NONE, /* fire */
-    SOLID | RIBBON | BIT(MAIN_STARFIELD) | NONE, /* glow trails */
+    SOLID | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | NONE, /* checkerboard floor */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | NONE, /* fire */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | DISCO | NONE, /* glow trails */
     SOLID | RIBBON | NONE,               /* character plasma */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | NONE, /* night city: the others would hide it */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | DISCO | NONE, /* night city: the others would hide it */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE, /* dot tunnel: other dots would get lost */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | NONE, /* interference circles: busy enough */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE /* wormhole: solid shapes would hide the star */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | DISCO | NONE /* wormhole: solid shapes would hide the star */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])

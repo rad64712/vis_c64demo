@@ -2,6 +2,7 @@
 ** x2 + y2 = throat2 + (FLARE * z)2, so one square root per pixel finds the grid, and the throat
 ** can have any width at any time. Drawn as in multicolor mode: double-wide pixels and three
 ** colors besides black in each 8x8 cell. */
+#include "disco.h"
 #include "effect.h"
 
 #define COLUMNS (SCREEN_W / 2)
@@ -19,6 +20,7 @@ static struct {
     float bass, energy, since_beat, sparkle;
     unsigned which;
 } s;
+static int dimmed;
 
 /* From black up. Where light falls, the second row: the brightest color of the first comes
 ** third there, so 2/3 of a brightness looks the same in both. */
@@ -73,6 +75,45 @@ static void update(float dt, const Audio *audio)
         s.sparkle = 0.08f + 0.1f * audio->hit;
         s.which++;
     }
+}
+
+void wormhole_dim(int on)
+{
+    dimmed = on;
+}
+
+static float throat_now(void)
+{
+    return 0.5f + 0.6f * s.bass + 0.06f * sinf(s.breath);
+}
+
+static float tilt_now(void)
+{
+    return 0.67f + 0.09f * sinf(s.sway);
+}
+
+int wormhole_spot(float radius, float angle, float size, Spot *out)
+{
+    float throat = throat_now(), up = sinf(tilt_now()), along = cosf(tilt_now());
+    float x = radius * sinf(angle), y = radius * cosf(angle), z, dy, dz, away, facing;
+
+    if (radius <= throat)
+        return 0;
+    z = sqrtf(radius * radius - throat * throat) / FLARE;
+    dy = y + DISTANCE * along;
+    dz = z - DISTANCE * up;
+    away = dy * along - dz * up; /* from us, straight into the picture */
+    /* How much the surface there faces us. */
+    facing = (x * x + y * dy - FLARE * FLARE * z * dz)
+           / sqrtf((radius * radius + FLARE * FLARE * FLARE * FLARE * z * z)
+                   * (x * x + dy * dy + dz * dz));
+    if (away < 1 || facing < 0.05f)
+        return 0;
+    out->x = SCREEN_W / 2 + ZOOM * x / away;
+    out->y = MIDDLE_Y - ZOOM * (dy * up + dz * along) / away;
+    out->w = 2 * ZOOM * size / away;
+    out->h = out->w * facing;
+    return 1;
 }
 
 /* atan2, right to 0.0002: the real one takes too long for every pixel. */
@@ -156,13 +197,12 @@ static void draw(Framebuffer *fb)
         { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
     };
     float t = s.since_beat;
-    float throat = 0.5f + 0.6f * s.bass + 0.06f * sinf(s.breath);
-    float tilt = 0.67f + 0.09f * sinf(s.sway);
+    float throat = throat_now();
     float star_y = MIDDLE_Y + 2 + 4 * throat, star = 21 * (1 + 0.4f * expf(-t / 0.18f));
     float wave = RINGS * logf(throat) - 1 + 17 * t, wave_light = 1.3f * expf(-t / 0.7f);
     int cx, cy, x, y;
 
-    find_places(throat, tilt);
+    find_places(throat, tilt_now());
     fb_set_colors(fb, C64_BLACK, C64_BLACK);
     for (cy = 0; cy < SCREEN_H; cy += 8)
         for (cx = 0; cx < COLUMNS; cx += 4) {
@@ -185,7 +225,7 @@ static void draw(Framebuffer *fb)
                         /* The two beams of the pulsar sweep over the grid. */
                         turned = p->spoke * (2.0f / SPOKES) - s.beam / (TAU / 2) + 4; /* half turns */
                         turned = fabsf(turned - (int)(turned + 0.5f)) * (TAU / 2);
-                        more = max(0, 1 - turned / 0.25f);
+                        more = dimmed ? 0 : max(0, 1 - turned / 0.25f);
                         more = max(more, wave_light * max(0, 1 - fabsf(p->ring - wave) / 1.3f));
                         more *= 0.15f + light;
                         if (s.sparkle > 0 && off_ring * off_ring + off_spoke * off_spoke < 0.035f) {
@@ -201,7 +241,7 @@ static void draw(Framebuffer *fb)
                     if (!p->hit || p->depth > 0) {
                         float dx = 2 * (cx + x) + 1 - SCREEN_W / 2.0f, dy = cy + y + 0.5f - star_y;
                         float glow = 1.25f - sqrtf(dx * dx + dy * dy) / star;
-                        more = max(more, 1.1f * glow);
+                        more = max(more, (dimmed ? 0.5f : 1.1f) * glow);
                     }
                     grid[y][x] = light;
                     extra[y][x] = more;

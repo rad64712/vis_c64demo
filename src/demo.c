@@ -1,4 +1,5 @@
 #include "demo.h"
+#include "effects/disco.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/space.h"
@@ -20,7 +21,7 @@ static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
       &fx_fire, &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
       &fx_wormhole },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
-      &fx_border, &fx_solid, &fx_knot },
+      &fx_border, &fx_solid, &fx_knot, &fx_disco },
     { &fx_scroller, &fx_dycp, &fx_big },
     { &fx_scope },
     { 0 }
@@ -247,6 +248,11 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
             space_set_view(38, 0.45f); /* above the roofs */
         else
             space_set_view(90, 1);
+        disco_set_place(scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DISCO_FLOOR
+                        : scene->layers[LAYER_BACKGROUND] == BACKGROUND_WORMHOLE ? DISCO_FUNNEL
+                        : scene->layers[LAYER_BACKGROUND] == BACKGROUND_CITY ? DISCO_ROOFS
+                        : DISCO_WALL);
+        wormhole_dim(scene->layers[LAYER_MAIN] == MAIN_DISCO);
         for (i = 0; i < 4; i++) {
             const Effect *e = effect_of(scene, order[i]);
             /* The wall of the rotozoomer is the title already. The director knows. */

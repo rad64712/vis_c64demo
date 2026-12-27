@@ -293,7 +293,7 @@ static void print_used(const Result *r)
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
           "glow", "chars", "city", "dots", "moire", "wormhole" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
-          "knot" },
+          "knot", "disco" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
     };
     int i, k;
@@ -398,60 +398,71 @@ static int all_shown(unsigned b, unsigned m, const unsigned *allowed, const unsi
     return 1;
 }
 
-/* Whether exactly the same goes with both backgrounds. */
-static int same_partners(int a, int b)
+/* Whether exactly the same goes with both backgrounds, or both main effects. */
+static int same_partners(int layer, int a, int b)
 {
-    int l[LAYER_COUNT];
+    int l[LAYER_COUNT], other, from = layer == LAYER_MAIN ? 0 : -1;
 
-    for (l[1] = -1; l[1] < MAINS; l[1]++)
+    for (other = from; other < (layer == LAYER_MAIN ? BACKGROUNDS : MAINS); other++)
         for (l[2] = -1; l[2] < TEXTS; l[2]++)
             for (l[3] = -1; l[3] < 1; l[3]++)
                 for (l[4] = -1; l[4] < 1; l[4]++) {
                     int fits;
-                    l[0] = a;
+                    l[LAYER_BACKGROUND + LAYER_MAIN - layer] = other;
+                    l[layer] = a;
                     fits = director_fits(l);
-                    l[0] = b;
+                    l[layer] = b;
                     if (fits != director_fits(l))
                         return 0;
                 }
     return 1;
 }
 
+/* Whether a selection is like one with an earlier effect instead of a later one. */
+static int is_alike(unsigned chosen, const unsigned *needs, int count)
+{
+    int i;
+    for (i = 0; i < count; i++)
+        if ((chosen >> i & 1) && (needs[i] & ~chosen))
+            return 1;
+    return 0;
+}
+
 /* Every selection of backgrounds and main effects that the user can make, with random
 ** others: the director must always end, show only what is allowed, and show all of it
-** that has a partner. Backgrounds with the same partners can stand in for each other, so of
+** that has a partner. Effects with the same partners can stand in for each other, so of
 ** selections that differ only in that, one is enough. There are still so many that each eighth
 ** is a part of its own. */
 static void test_selections(int eighth)
 {
     static BeatClock clock;
     static Audio audio;
-    unsigned b, m, rng = 1 + eighth, needs[BACKGROUNDS] = {0};
-    int n, i, k, sets = 0, skipped = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0, slow = 0, most = 0;
+    unsigned b, m, rng = 1 + eighth, needs[2][MOST_EFFECTS] = {{0}};
+    int n, i, k, sets = 0, skipped = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0;
+    int slow = 0, most = 0;
 
     director_allow(ALL);
-    for (i = 0; i < BACKGROUNDS; i++)
-        for (k = 0; k < i; k++)
-            if (same_partners(i, k))
-                needs[i] |= 1u << k;
+    for (n = 0; n < 2; n++)
+        for (i = 0; i < (n ? MAINS : BACKGROUNDS); i++)
+            for (k = 0; k < i; k++)
+                if (same_partners(n, i, k))
+                    needs[n][i] |= 1u << k;
     for (b = eighth ? eighth : 8; b <= ALL[0]; b += 8) {
-        for (i = 0; i < BACKGROUNDS && !((b >> i & 1) && (needs[i] & ~b)); i++)
-            ;
-        if (i < BACKGROUNDS) { /* the same as with an earlier one instead */
-            skipped++;
-            continue;
-        }
         for (m = 0; m <= ALL[1]; m++) {
             unsigned allowed[LAYER_COUNT] = { b, m }, seen[LAYER_COUNT] = {0};
             int layers[LAYER_COUNT];
 
+            if (is_alike(b, needs[0], BACKGROUNDS) || is_alike(m, needs[1], MAINS)) {
+                skipped++;
+                continue;
+            }
             for (i = LAYER_TEXT; i < LAYER_COUNT; i++)
                 allowed[i] = rng_next(&rng) >> 8 & ALL[i];
             director_allow(allowed);
             director_start(rng_next(&rng), layers);
-            /* 250 changes, and more only while something has not been shown yet: then it may just
+            /* 125 changes, though most need only 35 to show everything, and more only while something has not been shown yet: then it may just
             ** be bad luck. */
-            for (n = 0; n < 5000 && (n < 250 || !all_shown(b, m, allowed, seen)); n++) {
+            for (n = 0; n < 5000 && (n < 125 || !all_shown(b, m, allowed, seen)); n++) {
                 Decision d;
                 for (i = 0; i < LAYER_COUNT; i++)
                     if (layers[i] >= 0) {
@@ -464,7 +475,7 @@ static void test_selections(int eighth)
                 if (d.change)
                     layers[d.layer] = d.effect;
             }
-            slow += n > 250;
+            slow += n > 125;
             most = max(most, n);
             missing += !all_shown(b, m, allowed, seen);
             for (k = 0; k < MAINS; k++)
@@ -474,8 +485,8 @@ static void test_selections(int eighth)
     }
     director_allow(ALL);
     printf("selections: %d, and %d alike; %d forbidden effects, %d bad pairs, %d effects never shown; "
-           "%d times a main effect had no partner; %d needed more than 250 changes, at most %d\n",
-           sets, skipped * (int)(ALL[1] + 1), forbidden, bad, missing, lonely, slow, most);
+           "%d times a main effect had no partner; %d needed more than 125 changes, at most %d\n",
+           sets, skipped, forbidden, bad, missing, lonely, slow, most);
     check(!forbidden, "selections", "an effect appears that is not allowed");
     check(!bad, "selections", "effects that do not fit");
     check(!missing, "selections", "an allowed effect never appears");
@@ -623,11 +634,12 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (picture = 0; picture < BACKGROUNDS + 8; picture++) {
-            /* The last eight: Kefrens bars, border sprites, solid shapes and ball knot, each over
-            ** raster bars and over the tunnel (solid and knot: the floor). */
+        for (picture = 0; picture < BACKGROUNDS + 10; picture++) {
+            /* The last ten: Kefrens bars, border sprites, solid shapes, ball knot and disco ball,
+            ** each over raster bars and over the tunnel (from solid shapes on: the floor). */
             int bars = picture >= BACKGROUNDS, held = 0, most = 0;
-            static const int mains[4] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT };
+            static const int mains[5] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT,
+                                          MAIN_DISCO };
             int main = !bars ? -1 : mains[(picture - BACKGROUNDS) / 2];
             int other = main >= MAIN_SOLID ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
             int background = !bars ? picture

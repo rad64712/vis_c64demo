@@ -43,6 +43,7 @@ set(DEMO_SOURCES
     src/effects/tunnel.c
     src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
     src/effects/twister.c src/effects/vector.c src/effects/wormhole.c
+    src/effects/disco.c src/effects/disco.h
     src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)
 
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h

@@ -1,9 +1,11 @@
 /* A checkerboard floor under a raster sky. Each line of it has two colors. */
+#include "disco.h"
 #include "effect.h"
 #include "sky.h"
 
 #define HORIZON 112      /* screen line */
 #define DEPTH 30.0f      /* tiles from us to the first line under the horizon */
+#define TILE_W 0.95f     /* pixels, for each line under the horizon */
 
 static struct {
     float travel, sway, sway_rate, reach, energy, since_beat;
@@ -32,6 +34,17 @@ static void update(float dt, const Audio *audio)
         s.since_beat = 0;
 }
 
+int floor_spot(float across, float away, float size, Spot *out)
+{
+    float below = DEPTH / away, width = below * TILE_W;
+
+    out->x = SCREEN_W / 2 + across * width;
+    out->y = HORIZON + below;
+    out->w = size * width;
+    out->h = out->w * 0.38f;
+    return below < SCREEN_H - HORIZON + 10;
+}
+
 static void draw(Framebuffer *fb)
 {
     static const unsigned char order[4] = { 1, 5, 3, 7 }; /* eighths */
@@ -41,7 +54,7 @@ static void draw(Framebuffer *fb)
     sky_draw(fb, fb_ramps[s.sky], HORIZON, s.energy, s.since_beat);
     for (y = HORIZON; y < SCREEN_H; y++) {
         float below = y - HORIZON + 1.0f, distance = DEPTH / below;
-        float width = below * 0.95f;  /* of a tile, in pixels */
+        float width = below * TILE_W;  /* of a tile, in pixels */
         float left = s.reach * sinf(s.sway) + 1000 - SCREEN_W / 2 / width;
         int row = (int)(distance + s.travel);
         /* Brighter towards us. In between, lines of the two nearest colors alternate, so no
