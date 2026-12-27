@@ -14,7 +14,7 @@ typedef struct {
 } Settings;
 
 /* The number of effects that the user can choose from, and each one's place. */
-#define SETTINGS_EFFECTS 27
+#define SETTINGS_EFFECTS 28
 extern const struct SettingsEffect {
     int layer, effect;
     const wchar_t *key;

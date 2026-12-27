@@ -291,7 +291,7 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
-          "glow", "chars", "city", "dots", "moire" },
+          "glow", "chars", "city", "dots", "moire", "wormhole" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
@@ -398,17 +398,49 @@ static int all_shown(unsigned b, unsigned m, const unsigned *allowed, const unsi
     return 1;
 }
 
+/* Whether exactly the same goes with both backgrounds. */
+static int same_partners(int a, int b)
+{
+    int l[LAYER_COUNT];
+
+    for (l[1] = -1; l[1] < MAINS; l[1]++)
+        for (l[2] = -1; l[2] < TEXTS; l[2]++)
+            for (l[3] = -1; l[3] < 1; l[3]++)
+                for (l[4] = -1; l[4] < 1; l[4]++) {
+                    int fits;
+                    l[0] = a;
+                    fits = director_fits(l);
+                    l[0] = b;
+                    if (fits != director_fits(l))
+                        return 0;
+                }
+    return 1;
+}
+
 /* Every selection of backgrounds and main effects that the user can make, with random
 ** others: the director must always end, show only what is allowed, and show all of it
-** that has a partner. There are so many that each eighth is a part of its own. */
+** that has a partner. Backgrounds with the same partners can stand in for each other, so of
+** selections that differ only in that, one is enough. There are still so many that each eighth
+** is a part of its own. */
 static void test_selections(int eighth)
 {
     static BeatClock clock;
     static Audio audio;
-    unsigned b, m, rng = 1 + eighth, every = 1u << (BACKGROUNDS - 3);
-    int n, i, k, sets = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0, slow = 0, most = 0;
+    unsigned b, m, rng = 1 + eighth, needs[BACKGROUNDS] = {0};
+    int n, i, k, sets = 0, skipped = 0, forbidden = 0, bad = 0, missing = 0, lonely = 0, slow = 0, most = 0;
 
-    for (b = max(1, eighth * every); b < (eighth + 1) * every; b++)
+    director_allow(ALL);
+    for (i = 0; i < BACKGROUNDS; i++)
+        for (k = 0; k < i; k++)
+            if (same_partners(i, k))
+                needs[i] |= 1u << k;
+    for (b = eighth ? eighth : 8; b <= ALL[0]; b += 8) {
+        for (i = 0; i < BACKGROUNDS && !((b >> i & 1) && (needs[i] & ~b)); i++)
+            ;
+        if (i < BACKGROUNDS) { /* the same as with an earlier one instead */
+            skipped++;
+            continue;
+        }
         for (m = 0; m <= ALL[1]; m++) {
             unsigned allowed[LAYER_COUNT] = { b, m }, seen[LAYER_COUNT] = {0};
             int layers[LAYER_COUNT];
@@ -439,10 +471,11 @@ static void test_selections(int eighth)
                 lonely += (m >> k & 1) && !has_partner(b, k);
             sets++;
         }
+    }
     director_allow(ALL);
-    printf("selections: %d; %d forbidden effects, %d bad pairs, %d effects never shown; "
+    printf("selections: %d, and %d alike; %d forbidden effects, %d bad pairs, %d effects never shown; "
            "%d times a main effect had no partner; %d needed more than 250 changes, at most %d\n",
-           sets, forbidden, bad, missing, lonely, slow, most);
+           sets, skipped * (int)(ALL[1] + 1), forbidden, bad, missing, lonely, slow, most);
     check(!forbidden, "selections", "an effect appears that is not allowed");
     check(!bad, "selections", "effects that do not fit");
     check(!missing, "selections", "an allowed effect never appears");

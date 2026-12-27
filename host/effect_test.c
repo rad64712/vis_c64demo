@@ -430,13 +430,14 @@ static void test_hits(void)
 {
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
-        &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire
+        &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
+        &fx_wormhole
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 11; e++) {
+    for (e = 0; e < 12; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -609,6 +610,63 @@ static void test_knot(void)
     check(least > SCREEN_W * SCREEN_H / 12, "ball knot", "hardly anything to see");
     check(size[1] > size[0] * 1.05, "ball knot", "bass does not make it larger");
     check(lit == 24, "ball knot", "beats send no pulses");
+}
+
+/* The wormhole: drawn as in multicolor mode. A beat sends light over the grid, and bass widens
+** the throat. */
+static void test_wormhole(void)
+{
+    static Framebuffer fb, beat[2];
+    int seed, n, x, y, i, k, colors = 0, narrow = 0, hole[2] = {0}, least = FB_W * FB_H;
+
+    for (seed = 1; seed <= 24; seed++) {
+        Audio a = make_audio(1, 100);
+        fx_wormhole.init(seed);
+        for (n = 1; n <= 50 * 20; n++) {
+            int loud = n / 200 % 2, at = n % 50;
+            a.bass = (float)loud;
+            a.beat = at == 0;
+            a.hit = at == 20 ? 0.7f : 0;
+            fx_wormhole.update(0.02f, &a);
+            if (n % 7 && at != 49)
+                continue;
+            draw_effect(&fx_wormhole, &fb);
+            for (y = 0; y < SCREEN_H; y += 8)
+                for (x = 0; x < SCREEN_W; x += 8) {
+                    int used = 0, count = 0;
+                    for (i = 0; i < 64; i++) {
+                        const unsigned char *px = &fb.px[SCREEN_Y + y + i / 8][SCREEN_X + x];
+                        used |= 1 << px[i % 8];
+                        narrow += px[i % 8] != px[i % 8 & ~1];
+                    }
+                    for (k = 0; k < 16; k++)
+                        count += k != C64_BLACK && used >> k & 1;
+                    colors += count > 3;
+                }
+            for (y = 0; y < SCREEN_H; y++)
+                for (x = 0; x < SCREEN_W; x++) {
+                    int c = fb.px[SCREEN_Y + y][SCREEN_X + x];
+                    if (at == 49 && n % 200 > 100 && x > 90 && x < 230 && y > 70 && y < 120)
+                        hole[loud] += c == C64_BLACK;
+                }
+        }
+        for (k = 0; k < 2; k++) { /* the same moment without and with a beat before it */
+            fx_wormhole.init(seed);
+            for (n = 1; n <= 110; n++) {
+                a.beat = k && n == 100;
+                a.hit = 0;
+                fx_wormhole.update(0.02f, &a);
+            }
+            draw_effect(&fx_wormhole, &beat[k]);
+        }
+        least = min(least, differing_pixels(&beat[0], &beat[1]));
+    }
+    printf("wormhole       a beat changes at least %d pixels, the hole is %.2f times as dark with "
+           "bass\n", least, hole[1] / (double)hole[0]);
+    check(!colors, "wormhole", "a cell has more than three colors");
+    check(!narrow, "wormhole", "a pixel is not double-wide");
+    check(least > 1000, "wormhole", "a beat does nothing");
+    check(hole[1] > hole[0] * 1.1, "wormhole", "the bass does not widen the throat");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -1199,6 +1257,7 @@ int main(int argc, char **argv)
         test_common(&fx_city, "city");
         test_common(&fx_dots, "dots");
         test_common(&fx_moire, "moire");
+        test_common(&fx_wormhole, "wormhole");
         test_common(&fx_big, "big");
         test_raster();
         test_cells();
@@ -1208,6 +1267,7 @@ int main(int argc, char **argv)
         test_kefrens();
         test_border();
         test_solid();
+        test_wormhole();
         test_knot();
         test_city();
     }

@@ -82,6 +82,7 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/effects/sky.c`    evening sky in raster lines, for the landscape, floor and city
 - `src/effects/dots.c`   dot tunnel: rings around a winding path, so its outside shows too
 - `src/effects/moire.c`  interference circles: only the middles move fast, or it would flicker
+- `src/effects/wormhole.c` neon grid on a funnel, solved per pixel so its throat can have any width
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell,
                     `multicolor_draw` for solid objects with three
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
@@ -141,3 +142,6 @@ solid shapes instead of the rubber blinds) on 2026-12-25; 1.4.0 (big scroller, g
 character plasma, night city, dot tunnel, interference circles, glass ball, portal, melt, the
 flash checkbox) on 2026-12-26. There is no 1.0.1 release. There is no current milestone: agree
 on a plan before starting new work.
+
+1.5.0 is in work: the wormhole with its pulsar is built. Next is a disco ball as a main effect,
+with light spots that travel over the background.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vis_c64demo VERSION 1.4.0 LANGUAGES C RC)
+project(vis_c64demo VERSION 1.5.0 LANGUAGES C RC)
 
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR
@@ -42,7 +42,7 @@ set(DEMO_SOURCES
     src/effects/glow.c src/effects/kaleido.c src/effects/kefrens.c src/effects/knot.c src/effects/landscape.c src/effects/moire.c src/effects/rotozoom.c
     src/effects/tunnel.c
     src/effects/plasma.c src/effects/raster.c src/effects/sphere.c
-    src/effects/twister.c src/effects/vector.c
+    src/effects/twister.c src/effects/vector.c src/effects/wormhole.c
     src/effects/scope.c src/effects/scroller.c src/effects/starfield.c)
 
 add_library(vis_c64demo MODULE src/plugin.c src/vis_api.h
