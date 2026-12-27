@@ -3,10 +3,10 @@
 A visualization plugin for Winamp 2.x in the style of Commodore 64 demos, driven by the
 music: raster bars, two kinds of plasma, glow trails, interference circles, a tunnel of
 tiles and a winding one of dots, a neon wormhole with a pulsar, kaleidoscope, fire, a
-checkerboard floor, a night city that is an equalizer, a landscape made of the bass, a
-wall made of the track title, wireframe, solid and glass 3D shapes, a knotted rope of
-balls, a disco ball, a dancer with moves of the seventies, Kefrens bars, sprites that
-cross the border, small and giant scrollers and more.
+checkerboard floor, a night city that is an equalizer, fireworks that burst on the beat,
+a landscape made of the bass, a wall made of the track title, wireframe, solid and glass
+3D shapes, a knotted rope of balls, a disco ball, a dancer with moves of the seventies,
+Kefrens bars, sprites that cross the border, small and giant scrollers and more.
 Each track loads like a program on a C64, then the demo follows the beat and changes one
 part at a time. Each title gets its own order of effects and colors, and always the same
 as long as you keep your settings.

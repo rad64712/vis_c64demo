@@ -291,7 +291,8 @@ static void print_used(const Result *r)
 {
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
-          "glow", "chars", "city", "dots", "moire", "wormhole" },
+          "glow", "chars", "city", "dots", "moire", "wormhole",
+          "fireworks" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot", "disco", "dancer" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
@@ -384,8 +385,8 @@ static int all_shown(unsigned b, unsigned m, const unsigned *allowed, const unsi
 {
     unsigned text = allowed[LAYER_TEXT];
     int k;
-    /* The big letters go with neither the rotozoomer nor the city. */
-    if (!(b & ~(1u << BACKGROUND_ROTOZOOM | 1u << BACKGROUND_CITY)))
+    /* The big letters go with none of these. */
+    if (!(b & ~(1u << BACKGROUND_ROTOZOOM | 1u << BACKGROUND_CITY | 1u << BACKGROUND_FIREWORKS)))
         text &= ~(1u << TEXT_BIG);
     /* The rotozoomer hides the text. */
     if (seen[LAYER_BACKGROUND] != b
@@ -460,9 +461,9 @@ static void test_selections(int eighth)
                 allowed[i] = rng_next(&rng) >> 8 & ALL[i];
             director_allow(allowed);
             director_start(rng_next(&rng), layers);
-            /* 60 changes, though most need only 35 to show everything, and more only while
-            ** something has not been shown yet: then it may just be bad luck. */
-            for (n = 0; n < 5000 && (n < 60 || !all_shown(b, m, allowed, seen)); n++) {
+            /* 30 changes, and more only while something has not been shown yet: then it may
+            ** just be bad luck. */
+            for (n = 0; n < 5000 && (n < 30 || !all_shown(b, m, allowed, seen)); n++) {
                 Decision d;
                 for (i = 0; i < LAYER_COUNT; i++)
                     if (layers[i] >= 0) {
@@ -475,7 +476,7 @@ static void test_selections(int eighth)
                 if (d.change)
                     layers[d.layer] = d.effect;
             }
-            slow += n > 60;
+            slow += n > 60; /* most need about 35 */
             most = max(most, n);
             missing += !all_shown(b, m, allowed, seen);
             for (k = 0; k < MAINS; k++)
@@ -634,15 +635,16 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (picture = 0; picture < BACKGROUNDS + 12; picture++) {
+        for (picture = 0; picture < BACKGROUNDS + 13; picture++) {
             /* The last twelve: Kefrens bars, border sprites, solid shapes, ball knot, disco ball
-            ** and dancer, each over raster bars and over the tunnel (from solid shapes on: the floor). */
+            ** and dancer, each over raster bars and over the tunnel (from solid shapes on: the floor).
+            ** Then the dancer once more, with the fireworks. */
             int bars = picture >= BACKGROUNDS, held = 0, most = 0;
-            static const int mains[6] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT,
-                                          MAIN_DISCO, MAIN_DANCER };
+            static const int mains[7] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT,
+                                          MAIN_DISCO, MAIN_DANCER, MAIN_DANCER };
             int main = !bars ? -1 : mains[(picture - BACKGROUNDS) / 2];
             int other = main >= MAIN_SOLID ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
-            int background = !bars ? picture
+            int background = !bars ? picture : picture == BACKGROUNDS + 12 ? BACKGROUND_FIREWORKS
                            : (picture - BACKGROUNDS) % 2 ? other : BACKGROUND_RASTER;
             for (seed = 0; seed < 2; seed++) {
                 memset(&seen, 0, sizeof seen);

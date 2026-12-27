@@ -162,7 +162,7 @@ static void set_check(HWND dialog, int id, int on)
 static void set_all(HWND dialog, int on)
 {
     static const struct { int first, count; } boxes[] = {
-        { IDC_BACKGROUND, 14 }, { IDC_MAIN, 11 }, { IDC_TEXT, 3 }, { IDC_SCOPE, 1 },
+        { IDC_BACKGROUND, 15 }, { IDC_MAIN, 11 }, { IDC_TEXT, 3 }, { IDC_SCOPE, 1 },
         { IDC_SHIFTER, 1 }
     };
     int i, k;

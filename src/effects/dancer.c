@@ -211,6 +211,7 @@ static struct {
     float bass, energy, shine;
     float roll;             /* how much the hands go around each other, 0..1 */
     int lamps;
+    int struck;             /* see dancer_struck */
     float missed;           /* see dancer_missed */
     int outfit, skin, hair;
     unsigned rng;
@@ -225,6 +226,11 @@ void dancer_set_place(int p)
 int dancer_move(void)
 {
     return s.move;
+}
+
+int dancer_struck(void)
+{
+    return s.struck;
 }
 
 float dancer_missed(void)
@@ -356,6 +362,7 @@ static void hear_beat(void)
     s.phase = 0;
     s.step = 0;
     s.lamps ^= 1;
+    s.struck = (s.move == SPIN && s.key == 5) || (s.move == SPLITS && s.key == 1);
     next_pose();
 }
 
@@ -363,6 +370,7 @@ static void update(float dt, const Audio *audio)
 {
     float rolling;
 
+    s.struck = 0;
     s.bass += (audio->bass - s.bass) * approach(dt, 0.15f);
     s.energy += (audio->energy - s.energy) * approach(dt, 0.8f);
     s.shine -= dt;

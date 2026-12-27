@@ -88,6 +88,9 @@ Never configure without `-A Win32`. Verify the result with `dumpbin /headers`
 - `src/effects/dancer.c` dancer: poses that are reached on the beat, which it foresees; limbs are
                     round, elbows and knees follow from hands and feet. Has the checkerboard as
                     a dance floor that stands still, with the disco ball above
+- `src/effects/fireworks.c` fireworks: rockets start early to burst on the beat; every star's place
+                    follows from its age, so trails need no memory. `demo.c` sets off the biggest
+                    burst behind the dancer, when `dancer_struck` says so
 - `src/effects/space.c`  3D rotation, clipped dots and lines with one color per 8x8 cell,
                     `multicolor_draw` for solid objects with three
 - `src/effects/`    one file per effect: `init(seed)`, `update(dt, audio)`, `draw(fb)`
@@ -148,4 +151,5 @@ character plasma, night city, dot tunnel, interference circles, glass ball, port
 flash checkbox) on 2026-12-26. There is no 1.0.1 release. There is no current milestone: agree
 on a plan before starting new work.
 
-1.5.0 is in work: it has the wormhole with its pulsar, the disco ball and the dancer.
+1.5.0 is in work: it has the wormhole with its pulsar, the disco ball, the dancer and
+the fireworks.

@@ -1,6 +1,7 @@
 #include "demo.h"
 #include "effects/dancer.h"
 #include "effects/disco.h"
+#include "effects/fireworks.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/space.h"
@@ -20,7 +21,7 @@ static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
     { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
       &fx_fire, &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-      &fx_wormhole },
+      &fx_wormhole, &fx_fireworks },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
       &fx_border, &fx_solid, &fx_knot, &fx_disco, &fx_dancer },
     { &fx_scroller, &fx_dycp, &fx_big },
@@ -236,6 +237,9 @@ void demo_update(float dt, const Audio *audio, const BeatClock *clock)
         && effect_of(&s.scene, LAYER_MAIN) != &fx_disco
         && !(s.part < 1 && effect_of(&s.before, LAYER_MAIN) == &fx_disco))
         fx_disco.update(dt, &heard);
+    if (s.scene.kind == SCENE_SHOW && s.scene.layers[LAYER_BACKGROUND] == BACKGROUND_FIREWORKS
+        && s.scene.layers[LAYER_MAIN] == MAIN_DANCER && dancer_struck())
+        fireworks_salute();
 }
 
 static void draw_scene(Framebuffer *fb, const Scene *scene)
@@ -273,6 +277,8 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
         floor_dance(dancer);
         dancer_set_place(scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DANCER_FLOOR
                                                                              : DANCER_PODIUM);
+        fireworks_set_crowded(dancer || scene->layers[LAYER_MAIN] == MAIN_SOLID
+                              || scene->layers[LAYER_MAIN] == MAIN_KNOT);
         wormhole_dim(scene->layers[LAYER_MAIN] == MAIN_DISCO);
         for (i = 0; i < 4; i++) {
             const Effect *e = effect_of(scene, order[i]);

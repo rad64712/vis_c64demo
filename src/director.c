@@ -6,15 +6,15 @@
 /* What the director can do, and how much it likes to. */
 static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 4.5f }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 17 },
-    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 6 },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 4.5f }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 19 },
+    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 6.5f },
     { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 2.4f },
     { LAYER_BACKGROUND, BACKGROUND_GLOW, 3.3f },
     { LAYER_BACKGROUND, BACKGROUND_CHARS, 6.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 7.5f },
-    { LAYER_BACKGROUND, BACKGROUND_DOTS, 9 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 17 },
-    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 8 },
+    { LAYER_BACKGROUND, BACKGROUND_DOTS, 11 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 18 },
+    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 8 }, { LAYER_BACKGROUND, BACKGROUND_FIREWORKS, 6 },
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
-    { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
+    { LAYER_MAIN, MAIN_VECTOR, 9.5f }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
     { LAYER_MAIN, MAIN_SOLID, 14 }, { LAYER_MAIN, MAIN_KNOT, 6 }, { LAYER_MAIN, MAIN_DISCO, 3.2f },
     { LAYER_MAIN, MAIN_DANCER, 5.5f },
@@ -68,7 +68,9 @@ static const int fitting[BACKGROUNDS] = {
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | DISCO | DANCER | NONE, /* night city: the others would hide it */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE, /* dot tunnel: other dots would get lost */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | NONE, /* interference circles: busy enough */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | DISCO | NONE /* wormhole: solid shapes would hide the star */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | DISCO | NONE, /* wormhole: solid shapes would hide the star */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | DANCER | NONE
+    /* fireworks: other dots would get lost, and the light of the disco ball needs a wall */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])
@@ -95,11 +97,13 @@ int director_fits(const int layers[LAYER_COUNT])
     if (main == MAIN_BORDER && layers[LAYER_SHIFTER] >= 0)
         return 0;
     /* The rotozoomer hides them anyway, and its text never changes, so from there the city could
-    ** not follow. The big letters cover the lower third, where the city has its water. Over the
-    ** floor and the fire, the thin objects are smaller and further up. */
+    ** not follow. The big letters cover the lower third, where the city has its water and the
+    ** fireworks have their fountains. Over the floor and the fire, the thin objects are smaller and
+    ** further up. */
     if (layers[LAYER_TEXT] == TEXT_BIG
         && (layers[LAYER_SCOPE] >= 0 || background == BACKGROUND_CITY
-            || background == BACKGROUND_ROTOZOOM || main == MAIN_SOLID || main == MAIN_KNOT
+            || background == BACKGROUND_ROTOZOOM || background == BACKGROUND_FIREWORKS
+            || main == MAIN_SOLID || main == MAIN_KNOT
             || main == MAIN_DANCER
             || ((main == MAIN_VECTOR || main == MAIN_SPHERE) && background != BACKGROUND_FLOOR
                 && background != BACKGROUND_FIRE)))

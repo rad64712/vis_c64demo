@@ -5,6 +5,7 @@
 #include "demo.h"
 #include "effects/dancer.h"
 #include "effects/disco.h"
+#include "effects/fireworks.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/vector.h"
@@ -433,13 +434,13 @@ static void test_hits(void)
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
         &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-        &fx_wormhole, &fx_disco, &fx_dancer
+        &fx_wormhole, &fx_disco, &fx_dancer, &fx_fireworks
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 14; e++) {
+    for (e = 0; e < 15; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -855,6 +856,108 @@ static void test_dancer(void)
     check(narrow < pictures * 20, "dancer", "a pixel is not double-wide"); /* the glint is a sprite */
     check(!dropped, "dancer", "more than 8 sprites on a raster line");
     check(most_lit < SCREEN_W * (SCREEN_H - 112) / 2, "dancer", "the floor flashes");
+}
+
+/* The first screen line with a spark of the left fountain, with this much bass. */
+static int fountain_top(float bass)
+{
+    static Framebuffer fb;
+    Audio a = make_audio(0.2f, 50);
+    int n, i, top = SCREEN_H;
+
+    a.bass = bass;
+    fx_fireworks.init(3);
+    for (n = 1; n <= 50 * 12; n++) {
+        fx_fireworks.update(0.02f, &a);
+        if (n < 100 || n % 10)
+            continue;
+        draw_effect(&fx_fireworks, &fb);
+        for (i = 60; i < top; i++) /* only above the nozzle, where no burst reaches */
+            if (fb.px[SCREEN_Y + i][SCREEN_X + 26] == C64_YELLOW)
+                top = i;
+    }
+    return top;
+}
+
+/* The fireworks: with even beats, each rocket is where it should burst when its beat comes. With
+** uneven ones or none, the bursts go on. Each cell has one color besides black. */
+static void test_fireworks(void)
+{
+    static Framebuffer fb, with;
+    int kind, bpm, seed, n, x, y, colors = 0, narrow = 0, off_beat = 0, most_large = 0, most_together = 0;
+    int bursts[2] = {0}, slowest = 0, low, high, k;
+    float missed = 0;
+
+    fireworks_set_crowded(0);
+    for (kind = 0; kind < 3; kind++) /* even beats, uneven beats, none */
+        for (bpm = 60; bpm <= 200; bpm += 20)
+            for (seed = 1; seed <= 3; seed++) {
+                Audio a = make_audio(seed == 1 ? 1 : 0.6f, 100);
+                unsigned rng = seed * 100 + bpm;
+                float next = 0.5f;
+                int beats = 0, waited = 0;
+                fx_fireworks.init(seed + bpm);
+                for (n = 1; n <= 50 * 40; n++) {
+                    int had = fireworks_bursts(), together;
+                    a.beat = kind < 2 && n * 0.02f >= next;
+                    if (a.beat) {
+                        next += 60.0f / bpm * (kind ? rng_range(&rng, 0.3f, 2.5f) : 1);
+                        beats++;
+                    }
+                    fx_fireworks.update(0.02f, &a);
+                    together = fireworks_bursts() - had;
+                    waited = together ? 0 : waited + 1;
+                    slowest = max(slowest, waited);
+                    most_together = max(most_together, together);
+                    most_large = max(most_large, fireworks_large());
+                    if (together && !kind && beats > 4) {
+                        off_beat += !a.beat;
+                        missed = max(missed, fireworks_missed());
+                    }
+                    if (n % 47)
+                        continue;
+                    draw_effect(&fx_fireworks, &fb);
+                    for (y = 0; y < SCREEN_H; y += 8)
+                        for (x = 0; x < SCREEN_W; x += 8)
+                            colors += cell_colors(&fb, x, y, &narrow) > 2;
+                }
+            }
+    for (k = 0; k < 2; k++) { /* quiet and loud music */
+        Audio a = make_audio(k ? 0.9f : 0.1f, 100);
+        fx_fireworks.init(7);
+        for (n = 1; n <= 50 * 40; n++) {
+            a.beat = n % 24 == 0;
+            fx_fireworks.update(0.02f, &a);
+        }
+        bursts[k] = fireworks_bursts();
+    }
+    low = fountain_top(0.1f);
+    high = fountain_top(0.9f);
+    for (k = 0; k < 2; k++) { /* the one behind the dancer */
+        Audio a = make_audio(0.6f, 100);
+        fx_fireworks.init(4);
+        for (n = 1; n <= 40; n++) {
+            if (k && n == 20)
+                fireworks_salute();
+            fx_fireworks.update(0.02f, &a);
+        }
+        draw_effect(&fx_fireworks, k ? &with : &fb);
+    }
+    save(&with, "salute");
+    n = differing_pixels(&fb, &with);
+    printf("fireworks      rockets at most %.1f pixels away on their beat, %d bursts off it; at most %d "
+           "at once, %d large; never more than %.1f s without; %d in 40 s of quiet music, %d of loud; "
+           "fountains %d and %d lines high; the salute changes %d pixels\n",
+           missed, off_beat, most_together, most_large, slowest * 0.02, bursts[0], bursts[1],
+           SCREEN_H - low, SCREEN_H - high, n);
+    check(missed < 4 && !off_beat, "fireworks", "a rocket does not burst on the beat");
+    check(!colors, "fireworks", "a cell has more than two colors");
+    check(most_large <= 3, "fireworks", "too many large bursts at once");
+    check(most_together == 4, "fireworks", "there is no volley");
+    check(slowest * 0.02 < 5, "fireworks", "the sky stays empty");
+    check(bursts[1] > 2 * bursts[0] && bursts[0] > 5, "fireworks", "it does not follow the loudness");
+    check(high < low - 25, "fireworks", "the bass does not raise the fountains");
+    check(n > 1000, "fireworks", "the salute does not show");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -1448,6 +1551,7 @@ int main(int argc, char **argv)
         test_common(&fx_dots, "dots");
         test_common(&fx_moire, "moire");
         test_common(&fx_wormhole, "wormhole");
+        test_common(&fx_fireworks, "fireworks");
         test_common(&fx_big, "big");
         test_raster();
         test_cells();
@@ -1460,6 +1564,7 @@ int main(int argc, char **argv)
         test_wormhole();
         test_disco();
         test_dancer();
+        test_fireworks();
         test_knot();
         test_city();
     }

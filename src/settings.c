@@ -18,6 +18,7 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_BACKGROUND, BACKGROUND_DOTS, L"DotTunnel" },
     { LAYER_BACKGROUND, BACKGROUND_MOIRE, L"InterferenceCircles" },
     { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, L"Wormhole" },
+    { LAYER_BACKGROUND, BACKGROUND_FIREWORKS, L"Fireworks" },
     { LAYER_MAIN, MAIN_CHAIN, L"SpriteChain" },
     { LAYER_MAIN, MAIN_STARFIELD, L"Starfield" },
     { LAYER_MAIN, MAIN_VECTOR, L"VectorShapes" },
