@@ -16,11 +16,12 @@ static const struct { int layer, effect; float weight; } options[] = {
     { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
     { LAYER_MAIN, MAIN_VECTOR, 9 }, { LAYER_MAIN, MAIN_SPHERE, 9 },
     { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
-    { LAYER_MAIN, MAIN_SOLID, 12 }, { LAYER_MAIN, MAIN_KNOT, 6 }, { LAYER_MAIN, MAIN_DISCO, 3.2f },
+    { LAYER_MAIN, MAIN_SOLID, 14 }, { LAYER_MAIN, MAIN_KNOT, 6 }, { LAYER_MAIN, MAIN_DISCO, 3.2f },
+    { LAYER_MAIN, MAIN_DANCER, 5.5f },
     { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_TEXT, TEXT_BIG, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 20 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 30 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -39,7 +40,7 @@ static struct {
 
 static unsigned allowed_effects[LAYER_COUNT] = { ~0u, ~0u, ~0u, ~0u, ~0u };
 
-static int is_allowed(int layer, int effect)
+int director_allows(int layer, int effect)
 {
     return effect < 0 || allowed_effects[layer] >> effect & 1;
 }
@@ -51,19 +52,20 @@ static int is_allowed(int layer, int effect)
 #define RIBBON BIT(MAIN_KEFRENS) /* covers the lower part of the screen */
 #define KNOT BIT(MAIN_KNOT)
 #define DISCO BIT(MAIN_DISCO) /* its light gets lost in full-screen patterns, and it is no dot */
+#define DANCER BIT(MAIN_DANCER) /* has a dark outline, so it stands out from most */
 #define THIN (BIT(MAIN_VECTOR) | BIT(MAIN_SPHERE)) /* gets lost in full-screen patterns */
 static const int fitting[BACKGROUNDS] = {
-    SOLID | RIBBON | BIT(MAIN_SOLID) | KNOT | BIT(MAIN_STARFIELD) | THIN | DISCO, /* raster bars */
-    SOLID | RIBBON | BIT(MAIN_STARFIELD), /* plasma */
-    SOLID | BIT(MAIN_SOLID) | KNOT | DISCO | NONE, /* landscape: has lines of its own */
+    SOLID | RIBBON | BIT(MAIN_SOLID) | KNOT | BIT(MAIN_STARFIELD) | THIN | DISCO | DANCER, /* raster bars */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | DANCER, /* plasma */
+    SOLID | BIT(MAIN_SOLID) | KNOT | DISCO | DANCER | NONE, /* landscape: has lines of its own */
     SOLID | NONE,                        /* rotozoomer */
-    SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | DISCO | NONE, /* tunnel */
+    SOLID | RIBBON | KNOT | BIT(MAIN_STARFIELD) | DISCO | DANCER | NONE, /* tunnel */
     SOLID | RIBBON | NONE,               /* kaleidoscope */
-    SOLID | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | NONE, /* checkerboard floor */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | NONE, /* fire */
-    SOLID | RIBBON | BIT(MAIN_STARFIELD) | DISCO | NONE, /* glow trails */
+    SOLID | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | DANCER | NONE, /* checkerboard floor */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | THIN | DISCO | DANCER | NONE, /* fire */
+    SOLID | RIBBON | BIT(MAIN_STARFIELD) | DISCO | DANCER | NONE, /* glow trails */
     SOLID | RIBBON | NONE,               /* character plasma */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | DISCO | NONE, /* night city: the others would hide it */
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | THIN | DISCO | DANCER | NONE, /* night city: the others would hide it */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE, /* dot tunnel: other dots would get lost */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | NONE, /* interference circles: busy enough */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | DISCO | NONE /* wormhole: solid shapes would hide the star */
@@ -87,7 +89,7 @@ int director_fits(const int layers[LAYER_COUNT])
     /* The chain goes with everything, so it leads from any pair to any other. Without
     ** it, each background may stand alone, or some effects could never be reached. */
     if (!(fitting[background] & BIT(main))
-        && !(main < 0 && !is_allowed(LAYER_MAIN, MAIN_CHAIN)))
+        && !(main < 0 && !director_allows(LAYER_MAIN, MAIN_CHAIN)))
         return 0;
     /* Line bending moves the screen but not the border, so it would cut these in two. */
     if (main == MAIN_BORDER && layers[LAYER_SHIFTER] >= 0)
@@ -98,6 +100,7 @@ int director_fits(const int layers[LAYER_COUNT])
     if (layers[LAYER_TEXT] == TEXT_BIG
         && (layers[LAYER_SCOPE] >= 0 || background == BACKGROUND_CITY
             || background == BACKGROUND_ROTOZOOM || main == MAIN_SOLID || main == MAIN_KNOT
+            || main == MAIN_DANCER
             || ((main == MAIN_VECTOR || main == MAIN_SPHERE) && background != BACKGROUND_FLOOR
                 && background != BACKGROUND_FIRE)))
         return 0;
@@ -134,7 +137,7 @@ void director_start(unsigned seed, int layers[LAYER_COUNT])
     s.last_layer = -1;
     s.since_tear = 100;
     layers[LAYER_TEXT] = (rng_next(&s.rng) >> 8) % TEXTS;
-    for (i = 0; i < TEXTS && !is_allowed(LAYER_TEXT, layers[LAYER_TEXT]); i++)
+    for (i = 0; i < TEXTS && !director_allows(LAYER_TEXT, layers[LAYER_TEXT]); i++)
         layers[LAYER_TEXT] = (layers[LAYER_TEXT] + 1) % TEXTS;
     if (i == TEXTS)
         layers[LAYER_TEXT] = -1;
@@ -145,13 +148,13 @@ void director_start(unsigned seed, int layers[LAYER_COUNT])
             layers[LAYER_TEXT] = -1;
         layers[LAYER_BACKGROUND] = (rng_next(&s.rng) >> 8) % BACKGROUNDS;
         layers[LAYER_MAIN] = (rng_next(&s.rng) >> 8) % MAINS;
-        if (is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND])
-            && is_allowed(LAYER_MAIN, layers[LAYER_MAIN]) && director_fits(layers))
+        if (director_allows(LAYER_BACKGROUND, layers[LAYER_BACKGROUND])
+            && director_allows(LAYER_MAIN, layers[LAYER_MAIN]) && director_fits(layers))
             break;
     }
     if (i == 2000) {
         layers[LAYER_MAIN] = -1;
-        for (i = 1; i < BACKGROUNDS && !is_allowed(LAYER_BACKGROUND, layers[LAYER_BACKGROUND]);
+        for (i = 1; i < BACKGROUNDS && !director_allows(LAYER_BACKGROUND, layers[LAYER_BACKGROUND]);
              i++)
             layers[LAYER_BACKGROUND] = (layers[LAYER_BACKGROUND] + 1) % BACKGROUNDS;
     }
@@ -175,7 +178,7 @@ static int allowed(const int layers[LAYER_COUNT], int option)
     int next[LAYER_COUNT];
 
     if (options[option].layer == s.last_layer
-        || !is_allowed(options[option].layer, options[option].effect))
+        || !director_allows(options[option].layer, options[option].effect))
         return 0;
     /* The rotozoomer hides the text, so nobody would see that it changes. */
     if (options[option].layer == LAYER_TEXT

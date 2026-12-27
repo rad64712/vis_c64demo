@@ -3,7 +3,9 @@
 #define DISCO_H
 
 /* Call before drawing it. */
-enum { DISCO_WALL, DISCO_FLOOR, DISCO_FUNNEL, DISCO_ROOFS, DISCO_PLACES };
+enum { DISCO_WALL, DISCO_FLOOR, DISCO_FUNNEL, DISCO_ROOFS,
+       DISCO_PARTY, /* a small one over the dance floor, with someone under it */
+       DISCO_PLACES };
 void disco_set_place(int place);
 /* For the test: where the ball is on the screen now. */
 void disco_middle(float *x, float *y);

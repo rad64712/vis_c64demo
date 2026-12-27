@@ -3,6 +3,7 @@
 **
 ** effect_test [--part 1|2|3] [folder for pictures]   the parts can run side by side */
 #include "demo.h"
+#include "effects/dancer.h"
 #include "effects/disco.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
@@ -432,13 +433,13 @@ static void test_hits(void)
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
         &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-        &fx_wormhole, &fx_disco
+        &fx_wormhole, &fx_disco, &fx_dancer
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 13; e++) {
+    for (e = 0; e < 14; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -674,7 +675,7 @@ static void test_wormhole(void)
 ** as in multicolor mode, a beat shows, and the floor's light stays on the floor. */
 static void test_disco(void)
 {
-    static const char *const names[DISCO_PLACES] = { "wall", "floor", "funnel", "roofs" };
+    static const char *const names[DISCO_PLACES] = { "wall", "floor", "funnel", "roofs", "party" };
     static Framebuffer fb, beat[2];
     int p, seed, n, x, y, i, k, dropped = 0, colors = 0, narrow = 0, astray = 0;
     float ball_x, ball_y;
@@ -706,7 +707,7 @@ static void test_disco(void)
                         int on = fb.px[SCREEN_Y + y][SCREEN_X + x] != C64_BLACK;
                         int aside = fabs(x - ball_x) > 50;
                         lit += on && (aside || y > 110);
-                        astray += p == DISCO_FLOOR && on && aside && y < 112;
+                        astray += (p == DISCO_FLOOR || p == DISCO_PARTY) && on && aside && y < 112;
                     }
             }
             for (k = 0; k < 2; k++) { /* the same moment without and with a beat before it */
@@ -730,7 +731,8 @@ static void test_disco(void)
                     }
                     for (k = 0; k < 16; k++)
                         count += used >> k & 1;
-                    colors += count > 3;
+                    /* The small one leaves the corners free. */
+                    colors += count > 3 + (p == DISCO_PARTY);
                 }
             if (seed == 1) {
                 char name[32];
@@ -749,6 +751,110 @@ static void test_disco(void)
     check(!colors, "disco ball", "a cell of the ball has more than three colors");
     check(!narrow, "disco ball", "a pixel of the ball is not double-wide");
     check(!astray, "disco ball", "the floor's light is not on the floor");
+}
+
+/* The colors in a cell of the screen, and the pixels in it that are not double-wide. */
+static int cell_colors(const Framebuffer *fb, int cx, int cy, int *narrow)
+{
+    int i, used = 0, count = 0;
+
+    for (i = 0; i < 64; i++) {
+        const unsigned char *px = &fb->px[SCREEN_Y + cy + i / 8][SCREEN_X + cx];
+        used |= 1 << px[i % 8];
+        *narrow += px[i % 8] != px[i % 8 & ~1];
+    }
+    for (i = 0; i < 16; i++)
+        count += used >> i & 1;
+    return count;
+}
+
+/* The dancer with even beats at many tempos, and with quite uneven ones: every pose is reached on
+** the beat, hands and feet never jump, and all is drawn as in multicolor mode. */
+static void test_dancer(void)
+{
+    static Framebuffer fb, last;
+    int seed, n, i, cx, cy, bpm, uneven, colors = 0, narrow = 0, outside = 0, moves = 0, quiet = 0;
+    int pictures = 0, lit = 0, most_lit = 0, dropped = 0;
+    float missed = 0, fastest[2] = {0};
+
+    dancer_set_place(DANCER_PODIUM);
+    for (uneven = 0; uneven < 2; uneven++)
+        for (bpm = 60; bpm <= 200; bpm += 10)
+            for (seed = 1; seed <= 3; seed++) {
+                Audio a = make_audio(0.8f, 100);
+                unsigned rng = seed * 100 + bpm;
+                float next = 0.5f, x[2][4], y[2][4];
+                int beats = 0;
+                fx_dancer.init(seed + bpm);
+                for (n = 1; n <= 50 * 60; n++) {
+                    a.beat = n * 0.02f >= next;
+                    if (a.beat) {
+                        next += 60.0f / bpm * (uneven ? rng_range(&rng, 0.3f, 2.5f) : 1);
+                        beats++;
+                    }
+                    fx_dancer.update(0.02f, &a);
+                    moves |= 1 << dancer_move();
+                    if (a.beat && !uneven && beats > 4)
+                        missed = max(missed, dancer_missed());
+                    dancer_places(x[n % 2], y[n % 2]);
+                    for (i = 0; i < 4; i++) {
+                        if (n > 1)
+                            fastest[uneven] = max(fastest[uneven], hypotf(x[0][i] - x[1][i], y[0][i] - y[1][i]));
+                        outside += x[n % 2][i] < 8 || x[n % 2][i] > SCREEN_W - 8 || y[n % 2][i] < 4
+                                || y[n % 2][i] > SCREEN_H - 2;
+                    }
+                    if (n % 97 || seed > 1)
+                        continue;
+                    fb_set_colors(&fb, C64_BLACK, C64_BLACK);
+                    fb_clear(&fb);
+                    sprite_new_frame();
+                    fx_dancer.draw(&fb);
+                    dropped += sprite_lines_dropped();
+                    pictures++;
+                    for (cy = 0; cy < SCREEN_H; cy += 8)
+                        for (cx = 0; cx < SCREEN_W; cx += 8)
+                            colors += cell_colors(&fb, cx, cy, &narrow) > 4;
+                }
+            }
+    for (n = 1; n <= 50 * 30; n++) { /* quiet music: after a while only small steps */
+        Audio a = make_audio(0.1f, 10);
+        a.beat = n % 25 == 0;
+        fx_dancer.update(0.02f, &a);
+        quiet += n > 50 * 15 && dancer_move() != 0;
+    }
+    for (seed = 1; seed <= 20; seed++) { /* the dance floor: colors, and what a beat changes */
+        fx_floor.init(seed);
+        for (n = 1; n <= 40; n++) {
+            Audio a = make_audio(0.6f, 100);
+            a.beat = n % 4 == 0;
+            fx_floor.update(0.02f, &a);
+            floor_dance(1);
+            last = fb;
+            draw_effect(&fx_floor, &fb);
+            floor_dance(0);
+            for (cy = 112; cy < SCREEN_H; cy += 8)
+                for (cx = 0; cx < SCREEN_W; cx += 8)
+                    colors += cell_colors(&fb, cx, cy, &narrow) > 4;
+            if (n > 1 && a.beat) {
+                for (lit = 0, i = FB_W * (SCREEN_Y + 112); i < FB_W * FB_H; i++)
+                    lit += fb.px[0][i] != last.px[0][i];
+                most_lit = max(most_lit, lit);
+            }
+        }
+    }
+    printf("dancer         at most %.1f pixels away on a beat; fastest hand or foot %.1f pixels in a "
+           "picture, %.1f with uneven beats; a beat changes up to %.0f%% of the floor\n",
+           missed, fastest[0], fastest[1], most_lit * 100.0 / (SCREEN_W * (SCREEN_H - 112)));
+    check(missed < fastest[0], "dancer", "it is late by more than a picture");
+    check(fastest[0] < 40 && fastest[1] < 60, "dancer", "it jumps instead of moving");
+    check(moves == (1 << DANCER_MOVES) - 2 || moves == (1 << DANCER_MOVES) - 1, "dancer",
+          "a move never comes");
+    check(!quiet, "dancer", "it dances wildly to quiet music");
+    check(!outside, "dancer", "a hand or foot leaves the screen");
+    check(!colors, "dancer", "a cell has more than four colors");
+    check(narrow < pictures * 20, "dancer", "a pixel is not double-wide"); /* the glint is a sprite */
+    check(!dropped, "dancer", "more than 8 sprites on a raster line");
+    check(most_lit < SCREEN_W * (SCREEN_H - 112) / 2, "dancer", "the floor flashes");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -1327,6 +1433,7 @@ int main(int argc, char **argv)
         test_common(&fx_solid, "solid");
         test_common(&fx_knot, "knot");
         test_common(&fx_disco, "disco");
+        test_common(&fx_dancer, "dancer");
         test_common(&fx_landscape, "landscape");
         test_common(&fx_dycp, "dycp");
         test_common(&fx_rotozoom, "rotozoom");
@@ -1352,6 +1459,7 @@ int main(int argc, char **argv)
         test_solid();
         test_wormhole();
         test_disco();
+        test_dancer();
         test_knot();
         test_city();
     }

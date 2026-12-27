@@ -16,7 +16,7 @@ enum { BACKGROUND_RASTER, BACKGROUND_PLASMA, BACKGROUND_LANDSCAPE, BACKGROUND_RO
        BACKGROUND_WORMHOLE,
        BACKGROUNDS };
 enum { MAIN_CHAIN, MAIN_STARFIELD, MAIN_VECTOR, MAIN_SPHERE, MAIN_TWISTER, MAIN_KEFRENS,
-       MAIN_BORDER, MAIN_SOLID, MAIN_KNOT, MAIN_DISCO, MAINS };
+       MAIN_BORDER, MAIN_SOLID, MAIN_KNOT, MAIN_DISCO, MAIN_DANCER, MAINS };
 enum { TEXT_SINE, TEXT_DYCP, TEXT_BIG, TEXTS };
 #define MOST_EFFECTS BACKGROUNDS /* that any layer has */
 
@@ -32,6 +32,8 @@ typedef struct {
 /* Which effects may appear: for each layer one bit per effect, at least one background.
 ** Stays until the next call; without one, all of them may. Returns 1 if this is new. */
 int director_allow(const unsigned effects[LAYER_COUNT]);
+
+int director_allows(int layer, int effect);
 
 /* 1 if these effects look good together. */
 int director_fits(const int layers[LAYER_COUNT]);

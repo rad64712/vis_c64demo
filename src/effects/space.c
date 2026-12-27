@@ -158,3 +158,57 @@ void multicolor_draw(Framebuffer *fb, unsigned char shade[SCREEN_H][SCREEN_W / 2
                 fb_rect(fb, x * 2, y, 2, 1, ramp[shade[y][x]]);
     }
 }
+
+static int difference(int a, int b)
+{
+    int i, sum = 0;
+    for (i = 0; i < 24; i += 8) {
+        int d = (int)(fb_palette[a] >> i & 255) - (int)(fb_palette[b] >> i & 255);
+        sum += d * d;
+    }
+    return sum;
+}
+
+/* As above: rare colors give way to the most similar of the others. */
+static void limit_any_colors(unsigned char *color, int width)
+{
+    int cell, x, y, k;
+
+    for (cell = 0; cell < width; cell += 4) {
+        int count[17] = {0}, colors = 0;
+        for (y = 0; y < 8; y++)
+            for (x = cell; x < cell + 4; x++)
+                count[color[y * width + x]]++;
+        for (k = 1; k < 17; k++)
+            colors += count[k] > 0;
+        for (; colors > 3; colors--) {
+            int rare = 0, to = 0;
+            for (k = 1; k < 17; k++)
+                if (count[k] && (!rare || count[k] < count[rare]))
+                    rare = k;
+            for (k = 1; k < 17; k++)
+                if (k != rare && count[k]
+                    && (!to || difference(k - 1, rare - 1) < difference(to - 1, rare - 1)))
+                    to = k;
+            for (y = 0; y < 8; y++)
+                for (x = cell; x < cell + 4; x++)
+                    if (color[y * width + x] == rare)
+                        color[y * width + x] = (unsigned char)to;
+            count[to] += count[rare];
+            count[rare] = 0;
+        }
+    }
+}
+
+void multicolor_draw_colors(Framebuffer *fb, unsigned char color[SCREEN_H][SCREEN_W / 2])
+{
+    int x, y;
+
+    for (y = 0; y < SCREEN_H; y++) {
+        if (y % 8 == 0)
+            limit_any_colors(color[y], SCREEN_W / 2);
+        for (x = 0; x < SCREEN_W / 2; x++)
+            if (color[y][x])
+                fb_rect(fb, x * 2, y, 2, 1, color[y][x] - 1);
+    }
+}

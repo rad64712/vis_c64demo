@@ -1,7 +1,10 @@
 /* A checkerboard floor under a raster sky. Each line of it has two colors. */
+#include "dancer.h"
 #include "disco.h"
 #include "effect.h"
 #include "sky.h"
+#include "space.h"
+#include <string.h>
 
 #define HORIZON 112      /* screen line */
 #define DEPTH 30.0f      /* tiles from us to the first line under the horizon */
@@ -9,8 +12,14 @@
 
 static struct {
     float travel, sway, sway_rate, reach, energy, since_beat;
-    int sky, ramp;
+    int sky, ramp, beats;
 } s;
+static int dancing;
+
+void floor_dance(int on)
+{
+    dancing = on;
+}
 
 static void init(unsigned seed)
 {
@@ -21,6 +30,7 @@ static void init(unsigned seed)
     s.sky = rng_next(&seed) >> 16 & 1 ? 0 : 3;
     s.ramp = rng_next(&seed) % FB_RAMPS;
     s.energy = 0;
+    s.beats = 0;
     s.since_beat = 10;
 }
 
@@ -30,8 +40,10 @@ static void update(float dt, const Audio *audio)
     s.travel = fmodf(s.travel + (1.0f + 1.4f * s.energy) * dt, 2); /* tiles */
     s.sway = turn(s.sway, s.sway_rate * dt);
     s.since_beat += dt;
-    if (audio->beat)
+    if (audio->beat) {
         s.since_beat = 0;
+        s.beats = (s.beats + 1) % 3000;
+    }
 }
 
 int floor_spot(float across, float away, float size, Spot *out)
@@ -45,12 +57,56 @@ int floor_spot(float across, float away, float size, Spot *out)
     return below < SCREEN_H - HORIZON + 10;
 }
 
+/* Every other tile shines in some color, and with each beat a third of them get another one. */
+static int tile_color(int across, int away)
+{
+    static const unsigned char lit[8] = {
+        C64_PURPLE, C64_LIGHT_BLUE, C64_RED, C64_LIGHT_RED, C64_BLUE, C64_GREEN, C64_PURPLE,
+        C64_ORANGE
+    };
+    static const unsigned char dark[4] = { C64_BLACK, C64_BLUE, C64_BLACK, C64_DARK_GREY };
+    unsigned h = (unsigned)(across * 31 + away * 57 + 1000) * 2654435761u;
+
+    h ^= h >> 15;
+    if ((across + away) & 1)
+        return dark[h >> 8 & 3];
+    h = (h + (s.beats + (h >> 4) % 3) / 3) * 2246822519u;
+    return lit[h >> 20 & 7];
+}
+
+/* The dance floor stands still under the feet. Its far tiles are too small to have a color each. */
+static void draw_dance_floor(Framebuffer *fb)
+{
+    static unsigned char tiles[SCREEN_H][SCREEN_W / 2];
+    int x, y;
+
+    sky_draw(fb, fb_ramps[s.sky], HORIZON, s.energy, s.since_beat);
+    memset(tiles, 0, sizeof tiles);
+    for (y = HORIZON; y < SCREEN_H; y++) {
+        float below = y - HORIZON + 6.0f, width = below * 0.55f;
+        int away = (int)(130 / below);
+        for (x = 0; x < SCREEN_W / 2; x++) {
+            int across = (int)floorf((x * 2 + 1 - SCREEN_W / 2) / width + 0.5f), color;
+            if (width < 9)
+                color = (across + away) & 1 ? C64_BLACK : C64_BLUE;
+            else
+                color = tile_color(across, away);
+            tiles[y][x] = (unsigned char)(color == C64_BLACK ? 0 : color + 1);
+        }
+    }
+    multicolor_draw_colors(fb, tiles);
+}
+
 static void draw(Framebuffer *fb)
 {
     static const unsigned char order[4] = { 1, 5, 3, 7 }; /* eighths */
     const unsigned char *ramp = fb_ramps[s.ramp];
     int y, x;
 
+    if (dancing) {
+        draw_dance_floor(fb);
+        return;
+    }
     sky_draw(fb, fb_ramps[s.sky], HORIZON, s.energy, s.since_beat);
     for (y = HORIZON; y < SCREEN_H; y++) {
         float below = y - HORIZON + 1.0f, distance = DEPTH / below;

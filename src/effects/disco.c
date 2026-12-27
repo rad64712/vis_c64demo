@@ -26,7 +26,7 @@ static const unsigned char lights[5] = {
 
 /* The ball in each place: its screen line, its radius, and how far it floats to each side. */
 static const struct { float y, radius, reach; } where[DISCO_PLACES] = {
-    { 74, 36, 48 }, { 54, 34, 44 }, { 56, 36, 20 }, { 44, 27, 60 }
+    { 74, 36, 48 }, { 54, 34, 44 }, { 56, 36, 20 }, { 44, 27, 60 }, { 25, 18, 14 }
 };
 #define RISE 7.0f           /* lines that it floats up and down */
 
@@ -187,7 +187,8 @@ static const struct { float at; int count; } rings[DISCO_PLACES][5] = {
     { { -0.58f, 8 }, { -0.19f, 7 }, { 0.19f, 8 }, { 0.52f, 8 }, { 0.8f, 8 } },
     { { 0.45f, 4 }, { 0.95f, 8 } },
     { { 1.5f, 3 }, { 2.2f, 5 }, { 3.0f, 6 }, { 4.0f, 6 } },
-    { { -0.08f, 8 }, { 0.19f, 7 }, { 0.52f, 8 }, { 0.8f, 8 } } /* none in the sky */
+    { { -0.08f, 8 }, { 0.19f, 7 }, { 0.52f, 8 }, { 0.8f, 8 } }, /* none in the sky */
+    { { 0.45f, 4 }, { 0.95f, 8 } }
 };
 
 /* across, rise: how far the ball is from its usual place. Its light moves with it, but the funnel
@@ -198,7 +199,7 @@ static int find_spot(int ring, float angle, float swell, float across, float ris
 
     if (place == DISCO_FUNNEL)
         return wormhole_spot(at, angle, 0.2f * swell, out);
-    if (place == DISCO_FLOOR)
+    if (place == DISCO_FLOOR || place == DISCO_PARTY)
         return floor_spot(4.6f * at * sinf(angle) + across / 26, 1.1f * expf(at * c), 0.95f * swell, out);
     if (c < 0.42f) /* it goes to the walls that we cannot see */
         return 0;

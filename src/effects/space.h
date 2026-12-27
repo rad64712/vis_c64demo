@@ -31,5 +31,7 @@ void bitmap_line(Framebuffer *fb, float x0, float y0, float x1, float y1, int si
 ** cell has too many colors. */
 void multicolor_draw(Framebuffer *fb, unsigned char shade[SCREEN_H][SCREEN_W / 2],
                      const unsigned char *ramp);
+/* The same with any colors: each pixel is a color + 1, 0: what is behind. */
+void multicolor_draw_colors(Framebuffer *fb, unsigned char color[SCREEN_H][SCREEN_W / 2]);
 
 #endif

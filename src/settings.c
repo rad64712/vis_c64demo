@@ -28,6 +28,7 @@ const struct SettingsEffect settings_effects[SETTINGS_EFFECTS] = {
     { LAYER_MAIN, MAIN_SOLID, L"SolidShapes" },
     { LAYER_MAIN, MAIN_KNOT, L"BallKnot" },
     { LAYER_MAIN, MAIN_DISCO, L"DiscoBall" },
+    { LAYER_MAIN, MAIN_DANCER, L"Dancer" },
     { LAYER_TEXT, TEXT_SINE, L"SineScroller" },
     { LAYER_TEXT, TEXT_DYCP, L"WaveScroller" },
     { LAYER_TEXT, TEXT_BIG, L"BigScroller" },

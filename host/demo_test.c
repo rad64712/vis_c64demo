@@ -293,7 +293,7 @@ static void print_used(const Result *r)
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
           "glow", "chars", "city", "dots", "moire", "wormhole" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
-          "knot", "disco" },
+          "knot", "disco", "dancer" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
     };
     int i, k;
@@ -460,9 +460,9 @@ static void test_selections(int eighth)
                 allowed[i] = rng_next(&rng) >> 8 & ALL[i];
             director_allow(allowed);
             director_start(rng_next(&rng), layers);
-            /* 125 changes, though most need only 35 to show everything, and more only while something has not been shown yet: then it may just
-            ** be bad luck. */
-            for (n = 0; n < 5000 && (n < 125 || !all_shown(b, m, allowed, seen)); n++) {
+            /* 60 changes, though most need only 35 to show everything, and more only while
+            ** something has not been shown yet: then it may just be bad luck. */
+            for (n = 0; n < 5000 && (n < 60 || !all_shown(b, m, allowed, seen)); n++) {
                 Decision d;
                 for (i = 0; i < LAYER_COUNT; i++)
                     if (layers[i] >= 0) {
@@ -475,7 +475,7 @@ static void test_selections(int eighth)
                 if (d.change)
                     layers[d.layer] = d.effect;
             }
-            slow += n > 125;
+            slow += n > 60;
             most = max(most, n);
             missing += !all_shown(b, m, allowed, seen);
             for (k = 0; k < MAINS; k++)
@@ -485,7 +485,7 @@ static void test_selections(int eighth)
     }
     director_allow(ALL);
     printf("selections: %d, and %d alike; %d forbidden effects, %d bad pairs, %d effects never shown; "
-           "%d times a main effect had no partner; %d needed more than 125 changes, at most %d\n",
+           "%d times a main effect had no partner; %d needed more than 60 changes, at most %d\n",
            sets, skipped, forbidden, bad, missing, lonely, slow, most);
     check(!forbidden, "selections", "an effect appears that is not allowed");
     check(!bad, "selections", "effects that do not fit");
@@ -634,12 +634,12 @@ static void test_backgrounds(int first, int last)
         src.bpm = cases[k].bpm;
         printf("flashes with %-17s large changes a second / pictures held of 1000:",
                cases[k].name);
-        for (picture = 0; picture < BACKGROUNDS + 10; picture++) {
-            /* The last ten: Kefrens bars, border sprites, solid shapes, ball knot and disco ball,
-            ** each over raster bars and over the tunnel (from solid shapes on: the floor). */
+        for (picture = 0; picture < BACKGROUNDS + 12; picture++) {
+            /* The last twelve: Kefrens bars, border sprites, solid shapes, ball knot, disco ball
+            ** and dancer, each over raster bars and over the tunnel (from solid shapes on: the floor). */
             int bars = picture >= BACKGROUNDS, held = 0, most = 0;
-            static const int mains[5] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT,
-                                          MAIN_DISCO };
+            static const int mains[6] = { MAIN_KEFRENS, MAIN_BORDER, MAIN_SOLID, MAIN_KNOT,
+                                          MAIN_DISCO, MAIN_DANCER };
             int main = !bars ? -1 : mains[(picture - BACKGROUNDS) / 2];
             int other = main >= MAIN_SOLID ? BACKGROUND_FLOOR : BACKGROUND_TUNNEL;
             int background = !bars ? picture

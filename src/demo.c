@@ -1,4 +1,5 @@
 #include "demo.h"
+#include "effects/dancer.h"
 #include "effects/disco.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
@@ -21,7 +22,7 @@ static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
       &fx_fire, &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
       &fx_wormhole },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
-      &fx_border, &fx_solid, &fx_knot, &fx_disco },
+      &fx_border, &fx_solid, &fx_knot, &fx_disco, &fx_dancer },
     { &fx_scroller, &fx_dycp, &fx_big },
     { &fx_scope },
     { 0 }
@@ -68,6 +69,14 @@ static unsigned hash(const char *text) /* FNV-1a */
     for (; *text; text++)
         h = (h ^ (unsigned char)*text) * 16777619u;
     return h;
+}
+
+/* The disco ball also comes to the dance floor, where it hangs over the dancer. */
+static int is_party(const Scene *scene)
+{
+    return scene->kind == SCENE_SHOW && scene->layers[LAYER_MAIN] == MAIN_DANCER
+        && scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR
+        && director_allows(LAYER_MAIN, MAIN_DISCO);
 }
 
 /* Leaves the current scene for another one. A picture that cannot go on moving, or that
@@ -223,12 +232,20 @@ void demo_update(float dt, const Audio *audio, const BeatClock *clock)
         if (old && old != e)
             old->update(dt, &heard);
     }
+    if ((is_party(&s.scene) || (s.part < 1 && is_party(&s.before)))
+        && effect_of(&s.scene, LAYER_MAIN) != &fx_disco
+        && !(s.part < 1 && effect_of(&s.before, LAYER_MAIN) == &fx_disco))
+        fx_disco.update(dt, &heard);
 }
 
 static void draw_scene(Framebuffer *fb, const Scene *scene)
 {
-    static const int order[] = { LAYER_BACKGROUND, LAYER_MAIN, LAYER_SCOPE, LAYER_TEXT };
-    int i;
+    static const int orders[2][4] = {
+        { LAYER_BACKGROUND, LAYER_MAIN, LAYER_SCOPE, LAYER_TEXT },
+        { LAYER_BACKGROUND, LAYER_SCOPE, LAYER_TEXT, LAYER_MAIN } /* the text would hide the legs */
+    };
+    int dancer = scene->layers[LAYER_MAIN] == MAIN_DANCER, i;
+    const int *order = orders[dancer];
 
     if (scene->kind == FROZEN) {
         *fb = frozen;
@@ -248,10 +265,14 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
             space_set_view(38, 0.45f); /* above the roofs */
         else
             space_set_view(90, 1);
-        disco_set_place(scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DISCO_FLOOR
+        disco_set_place(is_party(scene) ? DISCO_PARTY
+                        : scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DISCO_FLOOR
                         : scene->layers[LAYER_BACKGROUND] == BACKGROUND_WORMHOLE ? DISCO_FUNNEL
                         : scene->layers[LAYER_BACKGROUND] == BACKGROUND_CITY ? DISCO_ROOFS
                         : DISCO_WALL);
+        floor_dance(dancer);
+        dancer_set_place(scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DANCER_FLOOR
+                                                                             : DANCER_PODIUM);
         wormhole_dim(scene->layers[LAYER_MAIN] == MAIN_DISCO);
         for (i = 0; i < 4; i++) {
             const Effect *e = effect_of(scene, order[i]);
@@ -259,6 +280,8 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
             if (order[i] == LAYER_TEXT
                 && scene->layers[LAYER_BACKGROUND] == BACKGROUND_ROTOZOOM)
                 continue;
+            if (order[i] == LAYER_MAIN && is_party(scene))
+                fx_disco.draw(fb);
             if (e)
                 e->draw(fb);
         }
