@@ -6,6 +6,7 @@
 #include "effects/dancer.h"
 #include "effects/disco.h"
 #include "effects/fireworks.h"
+#include "effects/maze.h"
 #include "effects/screens.h"
 #include "effects/scroller.h"
 #include "effects/vector.h"
@@ -434,13 +435,13 @@ static void test_hits(void)
     static const Effect *const effects[] = {
         &fx_starfield, &fx_chain, &fx_border, &fx_scroller, &fx_dycp, &fx_big,
         &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-        &fx_wormhole, &fx_disco, &fx_dancer, &fx_fireworks
+        &fx_wormhole, &fx_disco, &fx_dancer, &fx_fireworks, &fx_maze
     };
     static Framebuffer pictures[2][2];
     Audio a = make_audio(0.6f, 100);
     int e, with, n;
 
-    for (e = 0; e < 15; e++) {
+    for (e = 0; e < 16; e++) {
         int during, after;
         char name[40];
         for (with = 0; with < 2; with++) {
@@ -958,6 +959,142 @@ static void test_fireworks(void)
     check(bursts[1] > 2 * bursts[0] && bursts[0] > 5, "fireworks", "it does not follow the loudness");
     check(high < low - 25, "fireworks", "the bass does not raise the fountains");
     check(n > 1000, "fireworks", "the salute does not show");
+}
+
+/* Lines of the maze that end at the same corner but have different colors. */
+static int maze_mixed(unsigned char lines[MAZE_ROWS][MAZE_COLUMNS])
+{
+    int x, y, i, wrong = 0;
+
+    for (y = 1; y < MAZE_ROWS; y++)
+        for (x = 1; x < MAZE_COLUMNS; x++) {
+            int seen = 0;
+            for (i = 0; i < 4; i++) { /* the cells around the corner between x - 1 and x */
+                int line = lines[y - (i >> 1)][x - (i & 1)];
+                /* 1 goes from the near left to the far right corner, 0 the other way. */
+                int ends_here = (line & 1) == ((i >> 1) == (i & 1));
+                if (ends_here && !(line & 2))
+                    seen |= 1 << (line >> 2);
+            }
+            wrong += seen == 3;
+        }
+    return wrong;
+}
+
+/* The maze ground: a ring turns every line once, the two mazes never touch, it scrolls away from
+** us, faster to loud music, and far away it does not flicker. */
+static void test_maze(void)
+{
+    static unsigned char before[MAZE_ROWS][MAZE_COLUMNS], now[MAZE_ROWS][MAZE_COLUMNS];
+    static unsigned char turns[MAZE_ROWS][MAZE_COLUMNS];
+    static Framebuffer fb[3];
+    int seed, n, x, y, k, colors = 0, narrow = 0, mixed = 0, not_once = 0, most_rings = 0;
+    int rows[2], ink[2], wraps = 0, usual = 0, at_wrap = 0;
+    double flicker = 0;
+
+    for (seed = 1; seed <= 6; seed++) { /* without a beat, one ring starts at once */
+        Audio a = make_audio(0.6f, 100);
+        int first, last;
+        fx_maze.init(seed);
+        fx_maze.update(0.02f, &a);
+        first = maze_lines(before);
+        check(maze_rings() == 1, "maze", "no ring starts");
+        memset(turns, 0, sizeof turns);
+        for (n = 2; n < 50 * 3 - 2; n++) {
+            fx_maze.update(0.02f, &a);
+            last = maze_lines(now);
+            mixed += maze_mixed(now);
+            for (y = first; y < last + MAZE_ROWS; y++)
+                for (x = 0; x < MAZE_COLUMNS; x++) {
+                    int is = now[y - last][x] & 1;
+                    turns[y - first][x] += is != (before[y - first][x] & 1);
+                    before[y - first][x] = (unsigned char)is;
+                }
+        }
+        for (y = 0; y < 24; y++)
+            for (x = MAZE_COLUMNS / 2 - 40; x < MAZE_COLUMNS / 2 + 40; x++)
+                not_once += turns[y][x] != 1;
+    }
+    for (seed = 1; seed <= 6; seed++) { /* a loud song */
+        Audio a = make_audio(0.9f, 100);
+        int first = 0, last;
+        fx_maze.init(seed);
+        for (n = 1; n <= 50 * 60; n++) {
+            int changed;
+            a.beat = n % 20 == 0;
+            a.hit = n % 20 == 10 ? 0.7f : 0;
+            fx_maze.update(0.02f, &a);
+            most_rings = max(most_rings, maze_rings());
+            if (seed > 2 && n % 53)
+                continue;
+            last = maze_lines(now);
+            mixed += maze_mixed(now);
+            draw_effect(&fx_maze, &fb[n % 2]);
+            changed = differing_pixels(&fb[0], &fb[1]);
+            if (seed <= 2 && n > 1) { /* it counts from the start again: nobody must see that */
+                wraps += last > first;
+                if (last > first)
+                    at_wrap = max(at_wrap, changed);
+                else
+                    usual = max(usual, changed);
+            }
+            first = last;
+            if (n % 53 == 0)
+                for (y = 64; y < SCREEN_H; y += 8)
+                    for (x = 0; x < SCREEN_W; x += 8)
+                        colors += cell_colors(&fb[n % 2], x, y, &narrow) > 4;
+        }
+    }
+    for (k = 0; k < 2; k++) { /* quiet and loud, with much bass and little */
+        Audio a = make_audio(k ? 0.9f : 0.1f, 100);
+        fx_maze.init(3);
+        ink[k] = 0;
+        rows[k] = maze_lines(now);
+        for (n = 1; n <= 50 * 10; n++) {
+            fx_maze.update(0.02f, &a);
+            if (n % 25)
+                continue;
+            draw_effect(&fx_maze, &fb[0]);
+            for (y = 60; y < SCREEN_H; y++)
+                for (x = 0; x < SCREEN_W; x++)
+                    ink[k] += fb[0].px[SCREEN_Y + y][SCREEN_X + x] != C64_BLACK;
+        }
+        rows[k] -= maze_lines(now);
+    }
+    for (seed = 1; seed <= 3; seed++) { /* far away: pixels that change and change back */
+        Audio a = make_audio(0.6f, 100);
+        int back = 0, lit = 0;
+        fx_maze.init(seed);
+        for (n = 0; n < 50 * 10; n++) {
+            fx_maze.update(0.02f, &a);
+            draw_effect(&fx_maze, &fb[n % 3]);
+            if (n < 2)
+                continue;
+            for (y = 84; y < 108; y++) /* where it begins */
+                for (x = 0; x < SCREEN_W; x++) {
+                    int new_one = fb[n % 3].px[SCREEN_Y + y][SCREEN_X + x];
+                    int middle = fb[(n + 2) % 3].px[SCREEN_Y + y][SCREEN_X + x];
+                    int old = fb[(n + 1) % 3].px[SCREEN_Y + y][SCREEN_X + x];
+                    lit += new_one != C64_BLACK;
+                    back += new_one == old && new_one != middle;
+                }
+        }
+        flicker = max(flicker, (double)back / lit);
+    }
+    printf("maze ground    %d lines do not turn once, %d corners with both colors; at most %d rings; "
+           "%d rows in 10 s of quiet music, %d of loud; bass draws %.2f times as much; %.1f%% of the "
+           "far pixels flicker; counting anew (%d times) changes %d pixels, usually up to %d\n",
+           not_once, mixed, most_rings, rows[0], rows[1], (double)ink[1] / ink[0], flicker * 100, wraps,
+           at_wrap, usual);
+    check(!not_once, "maze", "a ring does not turn every line once");
+    check(!mixed, "maze", "the two mazes touch");
+    check(!colors, "maze", "a cell has more than four colors");
+    check(!narrow, "maze", "a pixel is not double-wide");
+    check(most_rings >= 2 && most_rings <= 4, "maze", "too few or too many rings");
+    check(rows[0] > 3 && rows[1] > rows[0] * 1.3, "maze", "it does not scroll faster to loud music");
+    check(ink[1] > ink[0] * 1.15, "maze", "the bass does not make the lines thicker");
+    check(wraps && at_wrap <= usual, "maze", "it jumps");
+    check(flicker > 0 && flicker < 0.05, "maze", "it flickers far away");
 }
 
 /* The border sprites: all 48 are complete, no line needs more than 8, and what is in front
@@ -1552,6 +1689,7 @@ int main(int argc, char **argv)
         test_common(&fx_moire, "moire");
         test_common(&fx_wormhole, "wormhole");
         test_common(&fx_fireworks, "fireworks");
+        test_common(&fx_maze, "maze");
         test_common(&fx_big, "big");
         test_raster();
         test_cells();
@@ -1565,6 +1703,7 @@ int main(int argc, char **argv)
         test_disco();
         test_dancer();
         test_fireworks();
+        test_maze();
         test_knot();
         test_city();
     }

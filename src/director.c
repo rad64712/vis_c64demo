@@ -3,25 +3,27 @@
 #include "transition.h"
 #include <string.h>
 
-/* What the director can do, and how much it likes to. */
+/* What the director can do, and how much it likes to. An effect that fits with few others needs a
+** larger number to be shown as often. */
 static const struct { int layer, effect; float weight; } options[] = {
-    { LAYER_BACKGROUND, BACKGROUND_RASTER, 1.5f }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4 },
-    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 4.5f }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 19 },
-    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 3 }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 6.5f },
-    { LAYER_BACKGROUND, BACKGROUND_FLOOR, 2 }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 2.4f },
-    { LAYER_BACKGROUND, BACKGROUND_GLOW, 3.3f },
-    { LAYER_BACKGROUND, BACKGROUND_CHARS, 6.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 7.5f },
-    { LAYER_BACKGROUND, BACKGROUND_DOTS, 11 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 18 },
-    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 8 }, { LAYER_BACKGROUND, BACKGROUND_FIREWORKS, 6 },
-    { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 3 },
-    { LAYER_MAIN, MAIN_VECTOR, 9.5f }, { LAYER_MAIN, MAIN_SPHERE, 9 },
-    { LAYER_MAIN, MAIN_TWISTER, 1.8f }, { LAYER_MAIN, MAIN_KEFRENS, 4 }, { LAYER_MAIN, MAIN_BORDER, 3 },
-    { LAYER_MAIN, MAIN_SOLID, 14 }, { LAYER_MAIN, MAIN_KNOT, 6 }, { LAYER_MAIN, MAIN_DISCO, 3.2f },
-    { LAYER_MAIN, MAIN_DANCER, 5.5f },
+    { LAYER_BACKGROUND, BACKGROUND_RASTER, 1 }, { LAYER_BACKGROUND, BACKGROUND_PLASMA, 4.1f },
+    { LAYER_BACKGROUND, BACKGROUND_LANDSCAPE, 3.5f }, { LAYER_BACKGROUND, BACKGROUND_ROTOZOOM, 44 },
+    { LAYER_BACKGROUND, BACKGROUND_TUNNEL, 2.6f }, { LAYER_BACKGROUND, BACKGROUND_KALEIDO, 13.5f },
+    { LAYER_BACKGROUND, BACKGROUND_FLOOR, 1.1f }, { LAYER_BACKGROUND, BACKGROUND_FIRE, 1.05f },
+    { LAYER_BACKGROUND, BACKGROUND_GLOW, 3 },
+    { LAYER_BACKGROUND, BACKGROUND_CHARS, 13.5f }, { LAYER_BACKGROUND, BACKGROUND_CITY, 3.2f },
+    { LAYER_BACKGROUND, BACKGROUND_DOTS, 21 }, { LAYER_BACKGROUND, BACKGROUND_MOIRE, 39 },
+    { LAYER_BACKGROUND, BACKGROUND_WORMHOLE, 12 }, { LAYER_BACKGROUND, BACKGROUND_FIREWORKS, 5.6f },
+    { LAYER_BACKGROUND, BACKGROUND_MAZE, 3.6f },
+    { LAYER_MAIN, MAIN_CHAIN, 2 }, { LAYER_MAIN, MAIN_STARFIELD, 5.9f },
+    { LAYER_MAIN, MAIN_VECTOR, 55 }, { LAYER_MAIN, MAIN_SPHERE, 55 },
+    { LAYER_MAIN, MAIN_TWISTER, 1.4f }, { LAYER_MAIN, MAIN_KEFRENS, 3.4f }, { LAYER_MAIN, MAIN_BORDER, 0.8f },
+    { LAYER_MAIN, MAIN_SOLID, 62 }, { LAYER_MAIN, MAIN_KNOT, 4.6f }, { LAYER_MAIN, MAIN_DISCO, 3.9f },
+    { LAYER_MAIN, MAIN_DANCER, 7 },
     { LAYER_MAIN, -1, 1 },
     { LAYER_TEXT, -1, 0.7f }, { LAYER_TEXT, TEXT_SINE, 3 }, { LAYER_TEXT, TEXT_DYCP, 3 },
     { LAYER_TEXT, TEXT_BIG, 3 },
-    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 30 },
+    { LAYER_SCOPE, -1, 4 }, { LAYER_SCOPE, 0, 33 },
     { LAYER_SHIFTER, -1, 3 }, { LAYER_SHIFTER, 0, 1.5f }
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
@@ -69,8 +71,9 @@ static const int fitting[BACKGROUNDS] = {
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | NONE, /* dot tunnel: other dots would get lost */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | NONE, /* interference circles: busy enough */
     BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | KNOT | DISCO | NONE, /* wormhole: solid shapes would hide the star */
-    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | DANCER | NONE
+    BIT(MAIN_CHAIN) | BIT(MAIN_BORDER) | BIT(MAIN_SOLID) | KNOT | DANCER | NONE,
     /* fireworks: other dots would get lost, and the light of the disco ball needs a wall */
+    SOLID | BIT(MAIN_SOLID) | KNOT | DISCO | DANCER | NONE /* maze: has lines of its own */
 };
 
 int director_allow(const unsigned effects[LAYER_COUNT])
@@ -90,7 +93,7 @@ int director_fits(const int layers[LAYER_COUNT])
 
     /* The chain goes with everything, so it leads from any pair to any other. Without
     ** it, each background may stand alone, or some effects could never be reached. */
-    if (!(fitting[background] & BIT(main))
+    if (background >= 0 && !(fitting[background] & BIT(main))
         && !(main < 0 && !director_allows(LAYER_MAIN, MAIN_CHAIN)))
         return 0;
     /* Line bending moves the screen but not the border, so it would cut these in two. */
@@ -183,6 +186,9 @@ static int allowed(const int layers[LAYER_COUNT], int option)
 
     if (options[option].layer == s.last_layer
         || !director_allows(options[option].layer, options[option].effect))
+        return 0;
+    /* Someone has chosen none by hand, so that comes first. */
+    if (layers[LAYER_BACKGROUND] < 0 && options[option].layer != LAYER_BACKGROUND)
         return 0;
     /* The rotozoomer hides the text, so nobody would see that it changes. */
     if (options[option].layer == LAYER_TEXT

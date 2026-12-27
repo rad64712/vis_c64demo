@@ -292,7 +292,7 @@ static void print_used(const Result *r)
     static const char *const names[LAYER_COUNT][MOST_EFFECTS] = {
         { "raster", "plasma", "landscape", "rotozoom", "tunnel", "kaleido", "floor", "fire",
           "glow", "chars", "city", "dots", "moire", "wormhole",
-          "fireworks" },
+          "fireworks", "maze" },
         { "chain", "starfield", "vector", "sphere", "twister", "kefrens", "border", "solid",
           "knot", "disco", "dancer" },
         { "sine", "dycp", "big" }, { "scope" }, { "shifter" }
@@ -427,6 +427,26 @@ static int is_alike(unsigned chosen, const unsigned *needs, int count)
         if ((chosen >> i & 1) && (needs[i] & ~chosen))
             return 1;
     return 0;
+}
+
+/* F4 in Debug builds can turn the background off. Then the next change brings one. */
+static void test_no_background(void)
+{
+    static BeatClock clock;
+    static Audio audio;
+    int main, n;
+
+    for (main = -1; main < MAINS; main++) {
+        demo_init();
+        demo_change_now(); /* ends the boot screen */
+        for (n = 0; n < 100; n++)
+            demo_update(0.02f, &audio, &clock);
+        demo_set_layer(LAYER_BACKGROUND, -1);
+        demo_set_layer(LAYER_MAIN, main);
+        demo_change_now();
+        demo_update(0.02f, &audio, &clock);
+        check(demo_layer(LAYER_BACKGROUND) >= 0, "no background", "the next change brings none");
+    }
 }
 
 /* Every selection of backgrounds and main effects that the user can make, with random
@@ -804,6 +824,7 @@ int main(int argc, char **argv)
         test_director();
         test_selections(0);
         test_options();
+        test_no_background();
         test_no_beat();
         test_silence();
     }

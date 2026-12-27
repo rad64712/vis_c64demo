@@ -21,7 +21,7 @@ static const char DEFAULT_TEXT[] = "C64 DEMO FOR WINAMP";
 static const Effect *const effects[LAYER_COUNT][MOST_EFFECTS] = {
     { &fx_raster, &fx_plasma, &fx_landscape, &fx_rotozoom, &fx_tunnel, &fx_kaleido, &fx_floor,
       &fx_fire, &fx_glow, &fx_chars, &fx_city, &fx_dots, &fx_moire,
-      &fx_wormhole, &fx_fireworks },
+      &fx_wormhole, &fx_fireworks, &fx_maze },
     { &fx_chain, &fx_starfield, &fx_vector, &fx_sphere, &fx_twister, &fx_kefrens,
       &fx_border, &fx_solid, &fx_knot, &fx_disco, &fx_dancer },
     { &fx_scroller, &fx_dycp, &fx_big },
@@ -270,7 +270,8 @@ static void draw_scene(Framebuffer *fb, const Scene *scene)
         else
             space_set_view(90, 1);
         disco_set_place(is_party(scene) ? DISCO_PARTY
-                        : scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR ? DISCO_FLOOR
+                        : scene->layers[LAYER_BACKGROUND] == BACKGROUND_FLOOR
+                          || scene->layers[LAYER_BACKGROUND] == BACKGROUND_MAZE ? DISCO_FLOOR
                         : scene->layers[LAYER_BACKGROUND] == BACKGROUND_WORMHOLE ? DISCO_FUNNEL
                         : scene->layers[LAYER_BACKGROUND] == BACKGROUND_CITY ? DISCO_ROOFS
                         : DISCO_WALL);
